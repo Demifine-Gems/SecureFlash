@@ -27,14 +27,14 @@ static FlashStatus seek_to(FILE *file, size_t address)
 static FlashStatus erase_range(FILE *file, size_t address, size_t size)
 {
     uint8_t erased[FLASH_SECTOR_SIZE];
-    memset(erased, 0xFF, sizeof erased);
+    memset(erased, 0xFF, sizeof(erased));
     if (seek_to(file, address) != FLASH_OK)
     {
         return FLASH_IO_ERROR;
     }
     while (size != 0)
     {
-        size_t count = size < sizeof erased ? size : sizeof erased;
+        size_t count = size < sizeof(erased) ? size : sizeof(erased);
         if (fwrite(erased, 1, count, file) != count)
         {
             return FLASH_IO_ERROR;
