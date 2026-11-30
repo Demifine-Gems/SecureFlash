@@ -265,7 +265,8 @@ again.
 
 CTest runs the registered flash unit tests, including overwrite,
 persistence, bounds checking, version reporting and the ABI v1 consumer
-test, an end-to-end console test and a concurrent session test. The project defines 13 tests. Test images are isolated
+test, an end-to-end console test, a concurrent session test and a lock
+independence regression test. The project defines 14 tests. Test images are isolated
 in build directories rather than using the application's flash.bin.
 
 ### 5. Run the application
@@ -334,9 +335,15 @@ close() as a fallback; normal shutdown explicitly drains accepted writes,
 joins the worker and closes the image, checking the result.
 
 Each write request owns its data and returns a std::future<FlashStatus>.
-The worker processes a FIFO queue. A mutex serializes access to the C device
-and protects the queue and session state. The condition variable releases
-the mutex while waiting; lock_guard protects ordinary critical sections.
+The worker processes a FIFO queue. Separate mutexes protect the queue and
+logical session status (m_queue_mutex), the C device (m_flash_mutex), and
+the shutdown sequence (m_close_mutex). Queue submission does not wait for
+flash I/O. Reads and erases briefly check the logical session status while
+holding the device mutex, then perform I/O without holding the queue mutex.
+The condition variable releases the queue mutex while waiting; lock_guard
+protects ordinary critical sections. Shutdown rejects new operations, drains
+accepted writes without holding either resource mutex during join(), and
+closes the C device under the device mutex.
 Writes are reported as QUEUED until their futures complete. The console
 waits before read, erase, flush and exit (including EOF), so reads see the
 previous console writes. The wrapper's read method itself does not wait

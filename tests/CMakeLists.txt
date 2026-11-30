@@ -45,3 +45,16 @@ add_test(NAME flash.session COMMAND test_flash_session)
 set_tests_properties(flash.session PROPERTIES
     WORKING_DIRECTORY "${session_work_dir}"
     TIMEOUT 20)
+
+# Replace the C device with a gated fake to test lock granularity deterministically.
+add_executable(test_flash_session_locking
+    test_flash_session_locking.cpp
+    "${PROJECT_SOURCE_DIR}/src/FlashSession.cpp")
+target_include_directories(test_flash_session_locking PRIVATE
+    "${PROJECT_SOURCE_DIR}/src"
+    "${PROJECT_SOURCE_DIR}/libs/flash")
+target_compile_definitions(test_flash_session_locking PRIVATE FLASH_BUILDING_LIBRARY)
+target_link_libraries(test_flash_session_locking PRIVATE Threads::Threads)
+secureflash_enable_warnings(test_flash_session_locking)
+add_test(NAME flash.session_locking COMMAND test_flash_session_locking)
+set_tests_properties(flash.session_locking PROPERTIES TIMEOUT 20)

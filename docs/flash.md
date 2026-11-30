@@ -74,14 +74,37 @@ image from different processes is not supported. The C++ FlashSession
 singleton in src/FlashSession.h and src/FlashSession.cpp serializes all
 stateful calls within one process and performs writes on a dedicated FIFO
 worker thread. The queue owns every pending buffer, and futures report the
-actual result of each write. Reads and erases use the same mutex; callers
-must wait for relevant write futures to guarantee read-after-write order.
-The console does this before reads and erases. Shutdown rejects new work,
-drains the queue, joins the worker without holding the device mutex, and
-closes the image. The queue is unbounded in this educational implementation;
-submitting a write can briefly wait for the device mutex. Direct C access
-outside the wrapper is not synchronized. CTest uses isolated working
-directories so tests never operate on the application's image.
+actual result of each write. Callers must wait for relevant write futures
+to guarantee read-after-write order. The console does this before reads
+and erases.
+
+The synchronization responsibilities are separated:
+
+- m_queue_mutex protects the FIFO queue and logical session status.
+- m_flash_mutex serializes stateful C device calls, including flash_close().
+- m_close_mutex serializes the complete shutdown sequence.
+
+The writer releases the queue mutex before acquiring the flash mutex.
+Reads and erases acquire the flash mutex, briefly check status under the
+queue mutex, then release the queue mutex before performing I/O. This is
+the only nested resource lock order (flash, then queue). No path holds
+the queue mutex while waiting for the flash mutex. The condition variable
+waits using unique_lock; ordinary critical sections use lock_guard.
+
+Shutdown marks the session closed under the queue mutex, rejecting new
+operations, then notifies the worker and joins it without holding either
+resource mutex. Accepted writes still complete. An already authorized
+read or erase can finish; final flash_close() acquires the flash mutex.
+The logical status also represents acceptance, so no additional boolean
+is required. Opening occurs before singleton publication and before the
+worker is started.
+
+The queue remains unbounded in this educational implementation, but
+submitting a write no longer waits for the device mutex. The
+flash.session_locking regression test uses a gated fake device to confirm
+that a write can be submitted while flash_write() is blocked. Direct C
+access outside the wrapper is not synchronized. CTest uses isolated
+working directories so tests never operate on the application's image.
 
 ## Limitations
 

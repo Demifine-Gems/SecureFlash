@@ -32,7 +32,7 @@ public:
     FlashSession(FlashSession &&) = delete;
     FlashSession &operator=(FlashSession &&) = delete;
 
-    /** @brief Return the opening status, or FLASH_NOT_OPEN after shutdown. */
+    /** @brief Return the opening status, or FLASH_NOT_OPEN once shutdown begins. */
     FlashStatus status() const;
 
     /**
@@ -67,8 +67,11 @@ private:
 
     void writer_loop();
 
-    // Protect the queue, device status and all stateful C flash calls.
-    mutable std::mutex m_mutex;
+    // Protect the queue and logical session status, never held during flash I/O.
+    mutable std::mutex m_queue_mutex;
+    // Serialize all stateful C calls after singleton initialization.
+    std::mutex m_flash_mutex;
+    // Serialize the entire shutdown sequence, including joining the worker.
     std::mutex m_close_mutex;
     std::condition_variable m_cv;
     std::queue<WriteRequest> m_queue;

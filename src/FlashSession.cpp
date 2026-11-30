@@ -36,7 +36,7 @@ FlashSession::~FlashSession()
 
 FlashStatus FlashSession::status() const
 {
-    std::lock_guard lock(m_mutex);
+    std::lock_guard lock(m_queue_mutex);
     return m_status;
 }
 
@@ -46,7 +46,7 @@ std::future<FlashStatus> FlashSession::write_async(std::size_t address,
     WriteRequest request{address, std::move(data), {}};
     auto result = request.completion.get_future();
     {
-        std::lock_guard lock(m_mutex);
+        std::lock_guard lock(m_queue_mutex);
         if (m_status != FLASH_OK)
         {
             request.completion.set_value(FLASH_NOT_OPEN);
@@ -65,8 +65,9 @@ std::future<FlashStatus> FlashSession::write_async(std::size_t address,
 
 FlashStatus FlashSession::read(std::size_t address, std::span<std::uint8_t> buffer)
 {
-    std::lock_guard lock(m_mutex);
-    if (m_status != FLASH_OK)
+    std::lock_guard lock(m_flash_mutex);
+    // status() briefly takes the queue mutex, then releases it before I/O.
+    if (status() != FLASH_OK)
     {
         return FLASH_NOT_OPEN;
     }
@@ -75,8 +76,8 @@ FlashStatus FlashSession::read(std::size_t address, std::span<std::uint8_t> buff
 
 FlashStatus FlashSession::erase_sector(std::size_t sector)
 {
-    std::lock_guard lock(m_mutex);
-    if (m_status != FLASH_OK)
+    std::lock_guard lock(m_flash_mutex);
+    if (status() != FLASH_OK)
     {
         return FLASH_NOT_OPEN;
     }
@@ -90,7 +91,7 @@ void FlashSession::writer_loop()
         std::optional<WriteRequest> request;
         {
             // condition_variable::wait needs a lock it can release while sleeping.
-            std::unique_lock lock(m_mutex);
+            std::unique_lock lock(m_queue_mutex);
             m_cv.wait(lock, [this] { return m_status != FLASH_OK || !m_queue.empty(); });
             if (m_queue.empty())
             {
@@ -102,7 +103,8 @@ void FlashSession::writer_loop()
 
         FlashStatus result;
         {
-            std::lock_guard lock(m_mutex);
+            // The queue remains available to producers throughout the flash write.
+            std::lock_guard lock(m_flash_mutex);
             // Accepted requests must finish even after close() stops new submissions.
             result = flash_write(request->address, request->data.data(), request->data.size());
         }
@@ -115,7 +117,7 @@ FlashStatus FlashSession::close()
     // Prevent simultaneous close() calls from joining the same worker.
     std::lock_guard close_lock(m_close_mutex);
     {
-        std::lock_guard lock(m_mutex);
+        std::lock_guard lock(m_queue_mutex);
         if (m_status != FLASH_OK)
         {
             return FLASH_NOT_OPEN;
@@ -124,8 +126,8 @@ FlashStatus FlashSession::close()
     }
     m_cv.notify_one();
 
-    // Never join while holding m_mutex: the worker needs it to drain the queue.
+    // Neither resource mutex may be held while the writer drains its queue.
     m_worker.join();
-    std::lock_guard lock(m_mutex);
+    std::lock_guard lock(m_flash_mutex);
     return flash_close();
 }
