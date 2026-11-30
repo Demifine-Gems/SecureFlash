@@ -10,6 +10,7 @@ message(STATUS "Host system: ${CMAKE_HOST_SYSTEM_NAME}")
 message(STATUS "Target system: ${CMAKE_SYSTEM_NAME}")
 message(STATUS "Cross-compiling: ${CMAKE_CROSSCOMPILING}")
 
+include(cmake/QualityTools.cmake)
 include(CTest)
 add_subdirectory(libs/flash)
 add_subdirectory(examples)

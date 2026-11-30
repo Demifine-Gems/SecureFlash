@@ -95,6 +95,22 @@ not a Windows-host cross build. Remove build/cross before switching to a
 different target or toolchain. Future dependencies must also be compiled
 for the target architecture and OS.
 
+## Coding standards and API documentation
+
+The project follows [its C11/C++20 coding standard](docs/coding-style.md),
+uses clang-format for consistent layout, and documents public interfaces
+with Doxygen comments. Compiler warnings are treated as errors by default.
+
+After installing clang-format and Doxygen and reconfiguring, use:
+
+    cmake --build --preset debug --target format-check
+    cmake --build --preset debug --target format
+    cmake --build --preset debug --target docs
+
+Open build/native/docs/html/index.html to read the generated API reference.
+These tools are optional for ordinary builds. VS Code formats C and C++
+files on save using .clang-format.
+
 ## Architecture
 
 - libs/flash: C11 static library with a file-backed NOR flash model.

@@ -1,5 +1,6 @@
 add_executable(test_flash test_flash.c)
 target_link_libraries(test_flash PRIVATE flash_lib)
+secureflash_enable_warnings(test_flash)
 if(MSVC)
     target_compile_definitions(test_flash PRIVATE _CRT_SECURE_NO_WARNINGS)
 endif()

@@ -1,14 +1,22 @@
+/**
+ * @file test_flash.c
+ * @brief Unit tests of the public C flash API.
+ */
 #include "flash.h"
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
 
-#define CHECK(condition) do { \
-    if (!(condition)) { \
-        fprintf(stderr, "%s:%d: %s failed\n", __FILE__, __LINE__, #condition); \
-        result = 1; goto cleanup; \
-    } \
-} while (0)
+#define CHECK(condition)                                                           \
+    do                                                                             \
+    {                                                                              \
+        if (!(condition))                                                          \
+        {                                                                          \
+            fprintf(stderr, "%s:%d: %s failed\n", __FILE__, __LINE__, #condition); \
+            result = 1;                                                            \
+            goto cleanup;                                                          \
+        }                                                                          \
+    } while (0)
 
 int main(int argc, char **argv)
 {
@@ -18,18 +26,24 @@ int main(int argc, char **argv)
     uint8_t data[] = {0xAA, 0x55, 0x00, 0xF0};
     uint8_t actual[sizeof data] = {0};
     if (argc != 2)
+    {
         return 1;
+    }
     /* Only manipulate the backing file in a dedicated CTest fixture directory. */
     FILE *marker = fopen(".secureflash-test-directory", "rb");
-    if (marker == NULL) {
+    if (marker == NULL)
+    {
         fprintf(stderr, "Run this test through CTest.\n");
         return 1;
     }
     fclose(marker);
     if (remove(path) != 0 && errno != ENOENT)
+    {
         return 1;
+    }
 
-    if (strcmp(argv[1], "invalid_image") == 0) {
+    if (strcmp(argv[1], "invalid_image") == 0)
+    {
         file = fopen(path, "wb");
         CHECK(file != NULL);
         CHECK(fputc(0xAA, file) != EOF);
@@ -44,7 +58,8 @@ int main(int argc, char **argv)
         CHECK(fgetc(file) == EOF);
         goto cleanup;
     }
-    if (strcmp(argv[1], "lifecycle") == 0) {
+    if (strcmp(argv[1], "lifecycle") == 0)
+    {
         CHECK(flash_read(0, actual, sizeof actual) == FLASH_NOT_OPEN);
         CHECK(flash_write(0, data, sizeof data) == FLASH_NOT_OPEN);
         CHECK(flash_erase_sector(0) == FLASH_NOT_OPEN);
@@ -61,29 +76,39 @@ int main(int argc, char **argv)
         goto cleanup;
     }
     CHECK(flash_open() == FLASH_OK);
-    if (strcmp(argv[1], "erased") == 0) {
+    if (strcmp(argv[1], "erased") == 0)
+    {
         CHECK(flash_read(0, actual, sizeof actual) == FLASH_OK);
         for (size_t i = 0; i < sizeof actual; ++i)
+        {
             CHECK(actual[i] == 0xFF);
-        CHECK(flash_read(FLASH_CAPACITY - sizeof actual, actual,
-                         sizeof actual) == FLASH_OK);
+        }
+        CHECK(flash_read(FLASH_CAPACITY - sizeof actual, actual, sizeof actual) == FLASH_OK);
         for (size_t i = 0; i < sizeof actual; ++i)
+        {
             CHECK(actual[i] == 0xFF);
-    } else if (strcmp(argv[1], "persistence") == 0) {
+        }
+    }
+    else if (strcmp(argv[1], "persistence") == 0)
+    {
         size_t address = FLASH_SECTOR_SIZE - 2;
         CHECK(flash_write(address, data, sizeof data) == FLASH_OK);
         CHECK(flash_close() == FLASH_OK);
         CHECK(flash_open() == FLASH_OK);
         CHECK(flash_read(address, actual, sizeof actual) == FLASH_OK);
         CHECK(memcmp(data, actual, sizeof data) == 0);
-    } else if (strcmp(argv[1], "bounds") == 0) {
+    }
+    else if (strcmp(argv[1], "bounds") == 0)
+    {
         CHECK(flash_read(FLASH_CAPACITY - 1, actual, 2) == FLASH_OUT_OF_BOUNDS);
         CHECK(flash_write(FLASH_CAPACITY, data, 1) == FLASH_OUT_OF_BOUNDS);
         CHECK(flash_read(SIZE_MAX, actual, 1) == FLASH_OUT_OF_BOUNDS);
         CHECK(flash_write(1, data, SIZE_MAX) == FLASH_OUT_OF_BOUNDS);
         CHECK(flash_erase_sector(FLASH_SECTOR_COUNT) == FLASH_OUT_OF_BOUNDS);
         CHECK(flash_read(FLASH_CAPACITY, NULL, 0) == FLASH_OK);
-    } else if (strcmp(argv[1], "programming") == 0) {
+    }
+    else if (strcmp(argv[1], "programming") == 0)
+    {
         uint8_t zeros[] = {0, 0, 0, 0};
         uint8_t illegal[] = {0, 0xFF, 0, 0};
         CHECK(flash_write(0, data, sizeof data) == FLASH_OK);
@@ -93,28 +118,42 @@ int main(int argc, char **argv)
         CHECK(flash_write(0, zeros, sizeof zeros) == FLASH_OK);
         CHECK(flash_read(0, actual, sizeof actual) == FLASH_OK);
         CHECK(memcmp(zeros, actual, sizeof zeros) == 0);
-    } else if (strcmp(argv[1], "erase") == 0) {
+    }
+    else if (strcmp(argv[1], "erase") == 0)
+    {
         CHECK(flash_write(FLASH_SECTOR_SIZE - 1, data, sizeof data) == FLASH_OK);
         CHECK(flash_erase_sector(1) == FLASH_OK);
         CHECK(flash_read(FLASH_SECTOR_SIZE - 1, actual, sizeof actual) == FLASH_OK);
         CHECK(actual[0] == data[0]);
         for (size_t i = 1; i < sizeof actual; ++i)
+        {
             CHECK(actual[i] == 0xFF);
-    } else if (strcmp(argv[1], "invalid_arguments") == 0) {
+        }
+    }
+    else if (strcmp(argv[1], "invalid_arguments") == 0)
+    {
         CHECK(flash_read(0, NULL, 1) == FLASH_INVALID_ARGUMENT);
         CHECK(flash_write(0, NULL, 1) == FLASH_INVALID_ARGUMENT);
         CHECK(flash_read(0, NULL, 0) == FLASH_OK);
         CHECK(flash_write(0, NULL, 0) == FLASH_OK);
-    } else {
+    }
+    else
+    {
         result = 1;
     }
 cleanup:
     if (file != NULL)
+    {
         fclose(file);
+    }
     FlashStatus closed = flash_close();
     if (closed != FLASH_OK && closed != FLASH_NOT_OPEN)
+    {
         result = 1;
+    }
     if (remove(path) != 0 && errno != ENOENT)
+    {
         result = 1;
+    }
     return result;
 }
