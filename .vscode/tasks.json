@@ -1,0 +1,37 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "type": "cmake",
+      "label": "CMake: configure native",
+      "command": "configure",
+      "preset": "default",
+      "problemMatcher": []
+    },
+    {
+      "type": "cmake",
+      "label": "CMake: build Debug",
+      "command": "build",
+      "preset": "debug",
+      "dependsOn": [
+        "CMake: configure native"
+      ],
+      "problemMatcher": [],
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      }
+    },
+    {
+      "type": "cmake",
+      "label": "CMake: build Release",
+      "command": "build",
+      "preset": "release",
+      "dependsOn": [
+        "CMake: configure native"
+      ],
+      "problemMatcher": [],
+      "group": "build"
+    }
+  ]
+}

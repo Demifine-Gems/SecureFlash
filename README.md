@@ -9,24 +9,37 @@ Encrypted records and asynchronous storage are planned, not implemented yet.
 
 ## Build and run
 
-Requirements: CMake 3.21+, a C11/C++20 compiler and Git.
-The Linux preset requires Ninja; the Windows preset requires Visual Studio 2022
-(or Build Tools with the Desktop development with C++ workload).
+Requirements: CMake 3.21+, Ninja, Git, and a C11/C++20 compiler.
 
-Linux:
+- Linux: GCC/G++ or Clang, and GDB for debugging.
+- Windows: Visual Studio 2022 Build Tools with the Desktop development with C++
+  workload. Use an x64 Developer PowerShell or Developer Command Prompt to
+  expose MSVC to CMake/Ninja. VS Code CMake Tools can also initialize the MSVC
+  environment.
 
-    cmake --preset linux-debug
-    cmake --build --preset linux-debug
-    ctest --preset linux-debug
-    ./build/linux-debug/examples/flash_demo
+The following commands are identical on Windows and Linux.
 
-Windows (PowerShell):
+Configure once:
 
-    cmake --preset windows-msvc
-    cmake --build --preset windows-msvc
-    ctest --preset windows-msvc
-    .\build\windows-msvc\examples\Debug\flash_demo.exe
+    cmake --preset default
 
+Build and test Debug:
+
+    cmake --build --preset debug
+    ctest --preset debug
+
+Build and test Release:
+
+    cmake --build --preset release
+    ctest --preset release
+
+Ninja Multi-Config allows both configurations to coexist in build/native.
+The Debug executable is:
+
+- Linux: ./build/native/examples/Debug/flash_demo
+- Windows (PowerShell): .\build\native\examples\Debug\flash_demo.exe
+
+Release executables are in the corresponding Release directory.
 The example opens or creates a 1 MiB image named flash.bin and reads its
 first 16 bytes. It does not write encrypted records. Pass an optional
 filename to use a different image.
@@ -34,9 +47,53 @@ filename to use a different image.
 ## Visual Studio Code
 
 Open the repository folder and install the recommended C/C++ and CMake
-Tools extensions. Choose the appropriate configure preset using the
-CMake: Select Configure Preset command, then configure and build.
-Select flash_demo as the launch target to run or debug.
+Tools extensions. Choose the default configure preset and the debug or
+release build preset in CMake Tools.
+
+For debugging, open Run and Debug (Ctrl+Shift+D), choose
+SecureFlash: Debug (Windows / MSVC) or SecureFlash: Debug (Linux / GDB),
+and press F5. The pre-launch task configures and builds the native Debug
+configuration before starting the corresponding debugger. These launch
+profiles target flash_demo, the current example. On Windows, use MSVC for
+the Windows debugger; on Linux, install GDB.
+
+The CMake: build Debug and CMake: build Release tasks are also available
+from Tasks: Run Build Task (Ctrl+Shift+B defaults to Debug).
+If you change compiler or generator, delete the corresponding build
+directory before configuring again.
+
+## Cross-compilation
+
+Native portability and cross-compilation are different: native builds run
+on the host OS; cross builds target another platform using an external
+toolchain. The cross preset uses a separate build/cross directory and
+requires SECUREFLASH_TOOLCHAIN_FILE to contain an absolute path to the
+target toolchain file.
+
+Example: target Windows x64 from a Linux host with MinGW-w64 installed
+(including gcc, g++, and windres):
+
+    export SECUREFLASH_TOOLCHAIN_FILE="$PWD/cmake/toolchains/mingw-w64-x86_64.cmake"
+    cmake --preset cross
+    cmake --build --preset cross-debug
+    cmake --build --preset cross-release
+
+The output will be Windows executables under build/cross, not native Linux
+executables. Cross builds do not run target tests by default. Run them on
+the target OS or configure an appropriate emulator and enable testing.
+
+On Windows, the same cross configure and build commands work with a
+compatible externally installed cross toolchain. Set the environment
+variable to its absolute CMake toolchain path in PowerShell, for example:
+
+    $env:SECUREFLASH_TOOLCHAIN_FILE = (Resolve-Path 'path/to/toolchain.cmake').Path
+
+A Windows-to-Linux cross compiler and Linux sysroot are not bundled.
+Alternatively, use WSL with the native Linux preset to build and debug
+Linux executables from a Windows machine; that is a Linux-native build,
+not a Windows-host cross build. Remove build/cross before switching to a
+different target or toolchain. Future dependencies must also be compiled
+for the target architecture and OS.
 
 ## Architecture
 
