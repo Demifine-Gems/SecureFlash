@@ -7,6 +7,8 @@
 #include <stdio.h>
 #include <string.h>
 
+_Static_assert(sizeof(FlashStatus) == 4, "FlashStatus must remain 32-bit");
+
 #define CHECK(condition)                                                           \
     do                                                                             \
     {                                                                              \
@@ -42,6 +44,14 @@ int main(int argc, char **argv)
         return 1;
     }
 
+    if (strcmp(argv[1], "version") == 0)
+    {
+        CHECK(flash_get_version() != NULL);
+        CHECK(strcmp(flash_get_version(), FLASH_VERSION_STRING) == 0);
+        CHECK(flash_get_abi_version() == FLASH_ABI_VERSION);
+        CHECK(flash_read(0, actual, sizeof actual) == FLASH_NOT_OPEN);
+        goto cleanup;
+    }
     if (strcmp(argv[1], "invalid_image") == 0)
     {
         file = fopen(path, "wb");

@@ -10,6 +10,12 @@ message(STATUS "Host system: ${CMAKE_HOST_SYSTEM_NAME}")
 message(STATUS "Target system: ${CMAKE_SYSTEM_NAME}")
 message(STATUS "Cross-compiling: ${CMAKE_CROSSCOMPILING}")
 
+# Keep runtime binaries together so Windows can load the DLL without PATH changes.
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
+set(CMAKE_BUILD_RPATH_USE_ORIGIN ON)
+
 include(cmake/QualityTools.cmake)
 include(CTest)
 add_subdirectory(libs/flash)

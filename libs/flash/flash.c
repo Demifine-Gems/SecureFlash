@@ -44,7 +44,17 @@ static FlashStatus erase_range(FILE *file, size_t address, size_t size)
     return fflush(file) == 0 ? FLASH_OK : FLASH_IO_ERROR;
 }
 
-FlashStatus flash_open(void)
+const char *FLASH_CALL flash_get_version(void)
+{
+    return FLASH_VERSION_STRING;
+}
+
+uint32_t FLASH_CALL flash_get_abi_version(void)
+{
+    return FLASH_ABI_VERSION;
+}
+
+FlashStatus FLASH_CALL flash_open(void)
 {
     FILE *file;
     if (flash_file != NULL)
@@ -87,7 +97,7 @@ FlashStatus flash_open(void)
     return FLASH_OK;
 }
 
-FlashStatus flash_close(void)
+FlashStatus FLASH_CALL flash_close(void)
 {
     if (flash_file == NULL)
     {
@@ -99,7 +109,7 @@ FlashStatus flash_close(void)
     return result == 0 ? FLASH_OK : FLASH_IO_ERROR;
 }
 
-FlashStatus flash_read(size_t address, uint8_t *buffer, size_t size)
+FlashStatus FLASH_CALL flash_read(size_t address, uint8_t *buffer, size_t size)
 {
     if (flash_file == NULL)
     {
@@ -124,7 +134,7 @@ FlashStatus flash_read(size_t address, uint8_t *buffer, size_t size)
     return fread(buffer, 1, size, flash_file) == size ? FLASH_OK : FLASH_IO_ERROR;
 }
 
-FlashStatus flash_write(size_t address, const uint8_t *buffer, size_t size)
+FlashStatus FLASH_CALL flash_write(size_t address, const uint8_t *buffer, size_t size)
 {
     if (flash_file == NULL)
     {
@@ -154,7 +164,7 @@ FlashStatus flash_write(size_t address, const uint8_t *buffer, size_t size)
     return fflush(flash_file) == 0 ? FLASH_OK : FLASH_IO_ERROR;
 }
 
-FlashStatus flash_erase_sector(size_t sector)
+FlashStatus FLASH_CALL flash_erase_sector(size_t sector)
 {
     if (flash_file == NULL)
     {
@@ -167,7 +177,7 @@ FlashStatus flash_erase_sector(size_t sector)
     return erase_range(flash_file, sector * FLASH_SECTOR_SIZE, FLASH_SECTOR_SIZE);
 }
 
-const char *flash_status_string(FlashStatus status)
+const char *FLASH_CALL flash_status_string(FlashStatus status)
 {
     switch (status)
     {

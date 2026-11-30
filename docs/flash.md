@@ -27,6 +27,39 @@ including ranges crossing sector boundaries. No erase is required. This
 allows the future C++ storage layer to deliberately corrupt records and
 demonstrate integrity verification.
 
+## Dynamic library and binary compatibility
+
+The flash library is a C11 shared library with its own semantic release
+version. ABI v1 begins at version 1.0.0; earlier static prototypes are
+not covered by the compatibility promise.
+
+- Windows: flash-1.dll with an import library (flash-1.lib for MSVC).
+- Linux: libflash.so.1.0.0 with SONAME libflash.so.1.
+- Public functions use C linkage and an explicit Windows calling convention.
+- FlashStatus is a signed 32-bit integer; its numeric codes are fixed.
+- Only explicitly marked FLASH_API functions are exported.
+- flash_get_version() and flash_get_abi_version() query the loaded library,
+  even before flash_open(). FLASH_VERSION_STRING and FLASH_ABI_VERSION
+  represent the headers used at compile time.
+
+Compatible fixes increment the patch version. Additive, backward-compatible
+API changes increment the minor version. A breaking ABI change increments
+the major version and changes the DLL name or ELF SONAME. Never change
+existing function signatures, calling conventions, status values, public
+data layouts, or documented semantics within the same ABI major version.
+Use new functions for extensions. Never expose FILE pointers, private
+state, C++ classes, or library-owned memory that the caller must free.
+
+Binary compatibility is scoped to the same OS, CPU architecture, ABI and
+compatible runtime. size_t follows the target architecture. A Linux shared
+object cannot be loaded by Windows or a 32-bit process by a 64-bit one.
+
+The flash.abi_v1 test links a consumer compiled against frozen declarations,
+while flash.version checks the loaded library version. These tests are a
+baseline, not proof of compatibility between released binaries. For future
+releases also run a previously built ABI v1 consumer against the candidate
+library without recompiling it, and compare exported symbols.
+
 ## Integration and concurrency
 
 The header provides extern "C" linkage for C++ callers. The C library has

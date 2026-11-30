@@ -10,6 +10,24 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "flash_version.h"
+
+/* Export only the public C API and fix the Windows calling convention. */
+#if defined(_WIN32)
+#if defined(FLASH_BUILDING_LIBRARY)
+#define FLASH_API __declspec(dllexport)
+#else
+#define FLASH_API __declspec(dllimport)
+#endif
+#define FLASH_CALL __cdecl
+#elif defined(__GNUC__) || defined(__clang__)
+#define FLASH_API __attribute__((visibility("default")))
+#define FLASH_CALL
+#else
+#define FLASH_API
+#define FLASH_CALL
+#endif
+
 #ifdef __cplusplus
 extern "C"
 {
@@ -22,17 +40,34 @@ extern "C"
 /** @brief Number of erase sectors. */
 #define FLASH_SECTOR_COUNT (FLASH_CAPACITY / FLASH_SECTOR_SIZE)
 
-/** @brief Result codes returned by flash operations. */
-typedef enum
+/** @brief Fixed-width signed status type used by the public ABI. */
+typedef int32_t FlashStatus;
+
+/** @brief Stable numeric status codes. Never renumber or reuse these values. */
+enum
 {
-    FLASH_OK = 0,           /**< Operation completed successfully. */
-    FLASH_INVALID_ARGUMENT, /**< Invalid buffer or argument. */
-    FLASH_OUT_OF_BOUNDS,    /**< Requested range is outside the device. */
-    FLASH_IO_ERROR,         /**< Backing file I/O failed. */
-    FLASH_INVALID_IMAGE,    /**< Existing image has an unexpected size. */
-    FLASH_NOT_OPEN,         /**< The device is not open. */
-    FLASH_ALREADY_OPEN      /**< The device is already open. */
-} FlashStatus;
+    FLASH_OK = 0,               /**< Operation completed successfully. */
+    FLASH_INVALID_ARGUMENT = 1, /**< Invalid buffer or argument. */
+    FLASH_OUT_OF_BOUNDS = 2,    /**< Requested range is outside the device. */
+    FLASH_IO_ERROR = 3,         /**< Backing file I/O failed. */
+    FLASH_INVALID_IMAGE = 4,    /**< Existing image has an unexpected size. */
+    FLASH_NOT_OPEN = 5,         /**< The device is not open. */
+    FLASH_ALREADY_OPEN = 6      /**< The device is already open. */
+};
+
+/**
+ * @brief Query the release version of the loaded library.
+ * @return Immutable, null-terminated version string owned by the library.
+ * @note Valid until the library is unloaded. No open device is required.
+ */
+FLASH_API const char *FLASH_CALL flash_get_version(void);
+
+/**
+ * @brief Query the binary interface version of the loaded library.
+ * @return ABI major version.
+ * @note No open device is required.
+ */
+FLASH_API uint32_t FLASH_CALL flash_get_abi_version(void);
 
 /**
  * @brief Open or create the library-owned flash image.
@@ -43,7 +78,7 @@ typedef enum
  * @retval FLASH_IO_ERROR The image could not be opened or initialized.
  * @note A new image is initialized to 0xFF; an existing image is preserved.
  */
-FlashStatus flash_open(void);
+FLASH_API FlashStatus FLASH_CALL flash_open(void);
 
 /**
  * @brief Close the device without erasing its contents.
@@ -53,7 +88,7 @@ FlashStatus flash_open(void);
  * @retval FLASH_IO_ERROR Closing the backing file failed.
  * @note The device is closed even when fclose reports an error.
  */
-FlashStatus flash_close(void);
+FLASH_API FlashStatus FLASH_CALL flash_close(void);
 
 /**
  * @brief Read bytes from the flash image.
@@ -64,7 +99,7 @@ FlashStatus flash_close(void);
  * @note A null buffer is allowed only for a zero-length operation.
  * @warning On an I/O error, the buffer may be partially modified.
  */
-FlashStatus flash_read(size_t address, uint8_t *buffer, size_t size);
+FLASH_API FlashStatus FLASH_CALL flash_read(size_t address, uint8_t *buffer, size_t size);
 
 /**
  * @brief Write or overwrite bytes in the flash image.
@@ -77,7 +112,7 @@ FlashStatus flash_read(size_t address, uint8_t *buffer, size_t size);
  * @note A null buffer is allowed only for a zero-length operation.
  * @warning An I/O error can leave the image partially modified.
  */
-FlashStatus flash_write(size_t address, const uint8_t *buffer, size_t size);
+FLASH_API FlashStatus FLASH_CALL flash_write(size_t address, const uint8_t *buffer, size_t size);
 
 /**
  * @brief Restore one sector to its erased value (0xFF).
@@ -85,14 +120,14 @@ FlashStatus flash_write(size_t address, const uint8_t *buffer, size_t size);
  * @return Status of the operation.
  * @warning An I/O error can leave the sector partially erased.
  */
-FlashStatus flash_erase_sector(size_t sector);
+FLASH_API FlashStatus FLASH_CALL flash_erase_sector(size_t sector);
 
 /**
  * @brief Convert a flash status code to a human-readable message.
  * @param[in] status Status code to describe.
  * @return Pointer to a static string; the caller must not modify or free it.
  */
-const char *flash_status_string(FlashStatus status);
+FLASH_API const char *FLASH_CALL flash_status_string(FlashStatus status);
 
 #ifdef __cplusplus
 }

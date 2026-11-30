@@ -36,10 +36,12 @@ Build and test Release:
 Ninja Multi-Config allows both configurations to coexist in build/native.
 The Debug executable is:
 
-- Linux: ./build/native/examples/Debug/flash_demo
-- Windows (PowerShell): .\build\native\examples\Debug\flash_demo.exe
+- Linux: ./build/native/bin/Debug/flash_demo
+- Windows (PowerShell): .\build\native\bin\Debug\flash_demo.exe
 
 Release executables are in the corresponding Release directory.
+The flash shared library is placed alongside the executables in bin/Debug
+or bin/Release. The demo displays the loaded library and ABI versions.
 The C library opens or creates its own 1 MiB backing image (flash.bin in the
 working directory). The example reads its first 16 bytes. The application
 never passes a filename or file handle. The flash API permits direct
@@ -113,9 +115,24 @@ Open build/native/docs/html/index.html to read the generated API reference.
 These tools are optional for ordinary builds. VS Code formats C and C++
 files on save using .clang-format.
 
+## Flash library and ABI
+
+The initial shared-library release is 1.0.0 (ABI 1). On Windows the runtime
+file is flash-1.dll; on Linux it is libflash.so.1.0.0 (SONAME libflash.so.1).
+Only the public C API is exported. The version and ABI can be queried with
+flash_get_version() and flash_get_abi_version() without opening the device.
+
+To install the release library and its public headers to a local SDK directory:
+
+    cmake --build --preset release
+    cmake --install build/native --config Release --prefix build/sdk
+
+See [ABI compatibility policy](docs/flash.md#dynamic-library-and-binary-compatibility)
+for versioning rules and the regression-test strategy.
+
 ## Architecture
 
-- libs/flash: C11 static library with a file-backed flash model with direct overwrites.
+- libs/flash: versioned C11 shared library with a file-backed flash model.
 - examples: C++20 example using the C API.
 - tests: CTest cases for the flash layer.
 - docs: design notes.

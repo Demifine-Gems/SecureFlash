@@ -13,6 +13,15 @@
  */
 int main()
 {
+    if (flash_get_abi_version() != FLASH_ABI_VERSION)
+    {
+        std::cerr << "Incompatible flash library ABI\n";
+        return 1;
+    }
+
+    std::cout << "Flash library: " << flash_get_version() << " (ABI "
+              << flash_get_abi_version() << ")\n";
+
     auto status = flash_open();
     if (status != FLASH_OK)
     {
