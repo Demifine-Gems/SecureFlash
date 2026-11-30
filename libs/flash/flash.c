@@ -2,12 +2,11 @@
 
 #include <errno.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
-struct FlashDevice {
-    FILE *file;
-};
+/* Private backing file for the single simulated flash device. */
+#define FLASH_FILENAME "flash.bin"
+static FILE *flash_file = NULL;
 
 static int range_valid(size_t address, size_t size)
 {
@@ -36,84 +35,79 @@ static FlashStatus erase_range(FILE *file, size_t address, size_t size)
     return fflush(file) == 0 ? FLASH_OK : FLASH_IO_ERROR;
 }
 
-FlashStatus flash_open(FlashDevice **device, const char *path)
+FlashStatus flash_open(void)
 {
     FILE *file;
-    FlashDevice *handle;
-    if (device == NULL)
-        return FLASH_INVALID_ARGUMENT;
-    *device = NULL;
-    if (path == NULL || path[0] == '\0')
-        return FLASH_INVALID_ARGUMENT;
-    handle = malloc(sizeof *handle);
-    if (handle == NULL)
-        return FLASH_NO_MEMORY;
+    if (flash_file != NULL)
+        return FLASH_ALREADY_OPEN;
 
-    file = fopen(path, "r+b");
+    file = fopen(FLASH_FILENAME, "r+b");
     if (file != NULL) {
         long length;
         if (fseek(file, 0, SEEK_END) != 0 || (length = ftell(file)) < 0) {
             fclose(file);
-            free(handle);
             return FLASH_IO_ERROR;
         }
         if (length != (long)FLASH_CAPACITY) {
             fclose(file);
-            free(handle);
             return FLASH_INVALID_IMAGE;
         }
     } else {
         /* C11 exclusive creation avoids truncating an existing file. */
-        if (errno != ENOENT || (file = fopen(path, "w+bx")) == NULL) {
-            free(handle);
+        if (errno != ENOENT || (file = fopen(FLASH_FILENAME, "w+bx")) == NULL)
             return FLASH_IO_ERROR;
-        }
         if (erase_range(file, 0, FLASH_CAPACITY) != FLASH_OK) {
             fclose(file);
-            remove(path);
-            free(handle);
+            remove(FLASH_FILENAME);
             return FLASH_IO_ERROR;
         }
     }
-    handle->file = file;
-    *device = handle;
+
+    /* Publish the device only after the image has been validated. */
+    flash_file = file;
     return FLASH_OK;
 }
 
-void flash_close(FlashDevice *device)
+FlashStatus flash_close(void)
 {
-    if (device != NULL) {
-        fclose(device->file);
-        free(device);
-    }
+    if (flash_file == NULL)
+        return FLASH_NOT_OPEN;
+
+    int result = fclose(flash_file);
+    flash_file = NULL;
+    return result == 0 ? FLASH_OK : FLASH_IO_ERROR;
 }
 
-FlashStatus flash_read(FlashDevice *device, size_t address,
+FlashStatus flash_read(size_t address,
                        uint8_t *buffer, size_t size)
 {
-    if (device == NULL || (buffer == NULL && size != 0))
+    if (flash_file == NULL)
+        return FLASH_NOT_OPEN;
+    if (buffer == NULL && size != 0)
         return FLASH_INVALID_ARGUMENT;
     if (!range_valid(address, size))
         return FLASH_OUT_OF_BOUNDS;
     if (size == 0)
         return FLASH_OK;
-    if (seek_to(device->file, address) != FLASH_OK)
+    if (seek_to(flash_file, address) != FLASH_OK)
         return FLASH_IO_ERROR;
-    return fread(buffer, 1, size, device->file) == size ? FLASH_OK : FLASH_IO_ERROR;
+    return fread(buffer, 1, size, flash_file) == size ? FLASH_OK : FLASH_IO_ERROR;
 }
 
-FlashStatus flash_write(FlashDevice *device, size_t address,
+FlashStatus flash_write(size_t address,
                         const uint8_t *buffer, size_t size)
 {
     uint8_t existing[FLASH_SECTOR_SIZE];
     size_t offset = 0;
-    if (device == NULL || (buffer == NULL && size != 0))
+    if (flash_file == NULL)
+        return FLASH_NOT_OPEN;
+    if (buffer == NULL && size != 0)
         return FLASH_INVALID_ARGUMENT;
     if (!range_valid(address, size))
         return FLASH_OUT_OF_BOUNDS;
     if (size == 0)
         return FLASH_OK;
-    if (seek_to(device->file, address) != FLASH_OK)
+    if (seek_to(flash_file, address) != FLASH_OK)
         return FLASH_IO_ERROR;
 
     /* Validate the whole range before modifying any byte. */
@@ -121,7 +115,7 @@ FlashStatus flash_write(FlashDevice *device, size_t address,
         size_t count = size - offset;
         if (count > sizeof existing)
             count = sizeof existing;
-        if (fread(existing, 1, count, device->file) != count)
+        if (fread(existing, 1, count, flash_file) != count)
             return FLASH_IO_ERROR;
         for (size_t i = 0; i < count; ++i) {
             if ((existing[i] & buffer[offset + i]) != buffer[offset + i])
@@ -130,20 +124,20 @@ FlashStatus flash_write(FlashDevice *device, size_t address,
         offset += count;
     }
     /* Reposition before switching an update stream from read to write. */
-    if (seek_to(device->file, address) != FLASH_OK)
+    if (seek_to(flash_file, address) != FLASH_OK)
         return FLASH_IO_ERROR;
-    if (fwrite(buffer, 1, size, device->file) != size)
+    if (fwrite(buffer, 1, size, flash_file) != size)
         return FLASH_IO_ERROR;
-    return fflush(device->file) == 0 ? FLASH_OK : FLASH_IO_ERROR;
+    return fflush(flash_file) == 0 ? FLASH_OK : FLASH_IO_ERROR;
 }
 
-FlashStatus flash_erase_sector(FlashDevice *device, size_t sector)
+FlashStatus flash_erase_sector(size_t sector)
 {
-    if (device == NULL)
-        return FLASH_INVALID_ARGUMENT;
+    if (flash_file == NULL)
+        return FLASH_NOT_OPEN;
     if (sector >= FLASH_SECTOR_COUNT)
         return FLASH_OUT_OF_BOUNDS;
-    return erase_range(device->file, sector * FLASH_SECTOR_SIZE, FLASH_SECTOR_SIZE);
+    return erase_range(flash_file, sector * FLASH_SECTOR_SIZE, FLASH_SECTOR_SIZE);
 }
 
 const char *flash_status_string(FlashStatus status)
@@ -153,9 +147,10 @@ const char *flash_status_string(FlashStatus status)
     case FLASH_INVALID_ARGUMENT: return "Invalid argument";
     case FLASH_OUT_OF_BOUNDS: return "Address out of bounds";
     case FLASH_IO_ERROR: return "File I/O error";
-    case FLASH_NO_MEMORY: return "Out of memory";
     case FLASH_INVALID_IMAGE: return "Invalid flash image size";
     case FLASH_ERASE_REQUIRED: return "Erase required (0-to-1 transition)";
+    case FLASH_NOT_OPEN: return "Flash device is not open";
+    case FLASH_ALREADY_OPEN: return "Flash device is already open";
     default: return "Unknown flash error";
     }
 }

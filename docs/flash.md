@@ -12,11 +12,15 @@
 
 ## C API
 
-The opaque FlashDevice handle owns a FILE pointer. flash_open creates or
-opens an image, flash_read reads bytes, flash_write programs bytes,
-flash_erase_sector erases a sector, and flash_close releases resources.
-All operations except close return a FlashStatus. flash_status_string
-converts status values into human-readable diagnostics.
+The C library owns a single private FILE pointer and the backing filename.
+flash_open() creates or opens flash.bin in the working directory.
+flash_read reads bytes, flash_write programs bytes, flash_erase_sector
+erases a sector, and flash_close() closes the image without erasing it.
+The application does not pass a filename or device handle.
+All device operations return a FlashStatus, including open and close.
+Opening twice returns FLASH_ALREADY_OPEN; reading, writing, erasing or
+closing before opening returns FLASH_NOT_OPEN.
+flash_status_string converts status values into human-readable diagnostics.
 
 Address checks avoid arithmetic overflow by subtracting the address from
 capacity. Before programming, every byte is checked for illegal bit
@@ -26,8 +30,10 @@ transitions. No bytes are modified if this validation fails.
 
 The header provides extern "C" linkage for C++ callers. The C library has
 no dependencies on cryptography or C++ threading. Callers must serialize
-access to a handle and avoid concurrent access to the same image from
-different devices or processes. The future storage layer will enforce this.
+all API calls, including open and close. Simultaneous access to the same
+image from different processes is not supported. The future storage layer
+will serialize access within the process. CTest uses isolated working
+directories so tests never operate on the application's image.
 
 ## Limitations
 

@@ -40,9 +40,9 @@ The Debug executable is:
 - Windows (PowerShell): .\build\native\examples\Debug\flash_demo.exe
 
 Release executables are in the corresponding Release directory.
-The example opens or creates a 1 MiB image named flash.bin and reads its
-first 16 bytes. It does not write encrypted records. Pass an optional
-filename to use a different image.
+The C library opens or creates its own 1 MiB backing image (flash.bin in the
+working directory). The example reads its first 16 bytes. The application
+never passes a filename or file handle. It does not write encrypted records.
 
 ## Visual Studio Code
 
@@ -98,7 +98,7 @@ for the target architecture and OS.
 ## Architecture
 
 - libs/flash: C11 static library with a file-backed NOR flash model.
-- examples: C++20 example using the C API through RAII.
+- examples: C++20 example using the C API.
 - tests: CTest cases for the flash layer.
 - docs: design notes.
 
