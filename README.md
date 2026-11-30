@@ -9,7 +9,7 @@ Encrypted records and asynchronous storage are planned, not implemented yet.
 
 ## Build and run
 
-Requirements: CMake 3.21+, a C11/C++17 compiler and Git.
+Requirements: CMake 3.21+, a C11/C++20 compiler and Git.
 The Linux preset requires Ninja; the Windows preset requires Visual Studio 2022
 (or Build Tools with the Desktop development with C++ workload).
 
@@ -41,7 +41,7 @@ Select flash_demo as the launch target to run or debug.
 ## Architecture
 
 - libs/flash: C11 static library with a file-backed NOR flash model.
-- examples: C++17 example using the C API through RAII.
+- examples: C++20 example using the C API through RAII.
 - tests: CTest cases for the flash layer.
 - docs: design notes.
 
