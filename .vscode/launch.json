@@ -13,6 +13,16 @@
       "preLaunchTask": "CMake: build Debug"
     },
     {
+      "name": "SecureFlash: Debug (Windows / MSVC, prebuilt)",
+      "type": "cppvsdbg",
+      "request": "launch",
+      "program": "${workspaceFolder}/build/native/bin/Debug/flash_demo.exe",
+      "args": [],
+      "cwd": "${workspaceFolder}",
+      "stopAtEntry": false,
+      "console": "integratedTerminal"
+    },
+    {
       "name": "SecureFlash: Debug (Linux / GDB)",
       "type": "cppdbg",
       "request": "launch",

@@ -1,17 +1,25 @@
 {
-  "version": 9,
+  "version": 3,
   "cmakeMinimumRequired": {
     "major": 3,
-    "minor": 30,
+    "minor": 21,
     "patch": 0
   },
-  "include": [
-    "cmake/presets/${hostSystemName}.json"
-  ],
   "configurePresets": [
+    {
+      "name": "default",
+      "displayName": "Native build (Windows / Linux)",
+      "generator": "Ninja Multi-Config",
+      "binaryDir": "${sourceDir}/build/native",
+      "cacheVariables": {
+        "CMAKE_CONFIGURATION_TYPES": "Debug;Release",
+        "BUILD_TESTING": "ON"
+      }
+    },
     {
       "name": "cross",
       "displayName": "Cross build (external toolchain)",
+      "inherits": "default",
       "binaryDir": "${sourceDir}/build/cross",
       "toolchainFile": "$env{SECUREFLASH_TOOLCHAIN_FILE}",
       "condition": {
@@ -20,10 +28,8 @@
         "rhs": ""
       },
       "cacheVariables": {
-        "CMAKE_CONFIGURATION_TYPES": "Debug;Release",
         "BUILD_TESTING": "OFF"
-      },
-      "generator": "Ninja Multi-Config"
+      }
     }
   ],
   "buildPresets": [
