@@ -4,7 +4,7 @@ secureflash_enable_warnings(test_flash)
 if(MSVC)
     target_compile_definitions(test_flash PRIVATE _CRT_SECURE_NO_WARNINGS)
 endif()
-foreach(case erased persistence bounds programming erase invalid_image invalid_arguments lifecycle)
+foreach(case erased persistence bounds overwrite cross_sector_overwrite erase invalid_image invalid_arguments lifecycle)
     # Each test owns its backing image, even across Debug and Release builds.
     set(work_dir "${CMAKE_CURRENT_BINARY_DIR}/work/$<CONFIG>/${case}")
     file(GENERATE OUTPUT "${work_dir}/.secureflash-test-directory" CONTENT "SecureFlash test fixture\n")

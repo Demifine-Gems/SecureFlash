@@ -1,6 +1,6 @@
 /**
  * @file flash.h
- * @brief Public C API for a simulated NOR flash device.
+ * @brief Public C API for a simplified flash storage device.
  * @warning The library manages one device per process and is not thread-safe.
  *          The caller must serialize all device operations.
  */
@@ -30,7 +30,6 @@ typedef enum
     FLASH_OUT_OF_BOUNDS,    /**< Requested range is outside the device. */
     FLASH_IO_ERROR,         /**< Backing file I/O failed. */
     FLASH_INVALID_IMAGE,    /**< Existing image has an unexpected size. */
-    FLASH_ERASE_REQUIRED,   /**< Programming would change a bit from 0 to 1. */
     FLASH_NOT_OPEN,         /**< The device is not open. */
     FLASH_ALREADY_OPEN      /**< The device is already open. */
 } FlashStatus;
@@ -68,12 +67,13 @@ FlashStatus flash_close(void);
 FlashStatus flash_read(size_t address, uint8_t *buffer, size_t size);
 
 /**
- * @brief Program bytes using NOR flash bit-transition rules.
+ * @brief Write or overwrite bytes in the flash image.
  * @param[in] address Starting byte offset.
  * @param[in] buffer Source buffer containing at least size bytes.
- * @param[in] size Number of bytes to program.
+ * @param[in] size Number of bytes to write.
  * @return Status of the operation.
- * @retval FLASH_ERASE_REQUIRED A 0-to-1 transition was requested; no bytes were written.
+ * @note Existing bytes in the requested range are replaced; no erase is required.
+ *       Bytes outside that range are preserved on success.
  * @note A null buffer is allowed only for a zero-length operation.
  * @warning An I/O error can leave the image partially modified.
  */

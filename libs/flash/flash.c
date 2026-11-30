@@ -1,6 +1,6 @@
 /**
  * @file flash.c
- * @brief File-backed implementation of the NOR flash simulator.
+ * @brief File-backed implementation of the simplified flash simulator.
  */
 #include "flash.h"
 
@@ -126,8 +126,6 @@ FlashStatus flash_read(size_t address, uint8_t *buffer, size_t size)
 
 FlashStatus flash_write(size_t address, const uint8_t *buffer, size_t size)
 {
-    uint8_t existing[FLASH_SECTOR_SIZE];
-    size_t offset = 0;
     if (flash_file == NULL)
     {
         return FLASH_NOT_OPEN;
@@ -149,32 +147,6 @@ FlashStatus flash_write(size_t address, const uint8_t *buffer, size_t size)
         return FLASH_IO_ERROR;
     }
 
-    /* Validate the whole range before modifying any byte. */
-    while (offset < size)
-    {
-        size_t count = size - offset;
-        if (count > sizeof existing)
-        {
-            count = sizeof existing;
-        }
-        if (fread(existing, 1, count, flash_file) != count)
-        {
-            return FLASH_IO_ERROR;
-        }
-        for (size_t i = 0; i < count; ++i)
-        {
-            if ((existing[i] & buffer[offset + i]) != buffer[offset + i])
-            {
-                return FLASH_ERASE_REQUIRED;
-            }
-        }
-        offset += count;
-    }
-    /* Reposition before switching an update stream from read to write. */
-    if (seek_to(flash_file, address) != FLASH_OK)
-    {
-        return FLASH_IO_ERROR;
-    }
     if (fwrite(buffer, 1, size, flash_file) != size)
     {
         return FLASH_IO_ERROR;
@@ -209,8 +181,6 @@ const char *flash_status_string(FlashStatus status)
         return "File I/O error";
     case FLASH_INVALID_IMAGE:
         return "Invalid flash image size";
-    case FLASH_ERASE_REQUIRED:
-        return "Erase required (0-to-1 transition)";
     case FLASH_NOT_OPEN:
         return "Flash device is not open";
     case FLASH_ALREADY_OPEN:

@@ -107,17 +107,37 @@ int main(int argc, char **argv)
         CHECK(flash_erase_sector(FLASH_SECTOR_COUNT) == FLASH_OUT_OF_BOUNDS);
         CHECK(flash_read(FLASH_CAPACITY, NULL, 0) == FLASH_OK);
     }
-    else if (strcmp(argv[1], "programming") == 0)
+    else if (strcmp(argv[1], "overwrite") == 0)
     {
-        uint8_t zeros[] = {0, 0, 0, 0};
-        uint8_t illegal[] = {0, 0xFF, 0, 0};
-        CHECK(flash_write(0, data, sizeof data) == FLASH_OK);
-        CHECK(flash_write(0, illegal, sizeof illegal) == FLASH_ERASE_REQUIRED);
-        CHECK(flash_read(0, actual, sizeof actual) == FLASH_OK);
-        CHECK(memcmp(data, actual, sizeof data) == 0);
-        CHECK(flash_write(0, zeros, sizeof zeros) == FLASH_OK);
-        CHECK(flash_read(0, actual, sizeof actual) == FLASH_OK);
-        CHECK(memcmp(zeros, actual, sizeof zeros) == 0);
+        const uint8_t initial[] = {0xAA, 0x00, 0x55, 0xBB};
+        const uint8_t replacement[] = {0xFF, 0xCC};
+        const uint8_t expected[] = {0xAA, 0xFF, 0xCC, 0xBB};
+
+        CHECK(flash_write(100, initial, sizeof initial) == FLASH_OK);
+        CHECK(flash_write(101, replacement, sizeof replacement) == FLASH_OK);
+        CHECK(flash_read(100, actual, sizeof actual) == FLASH_OK);
+        CHECK(memcmp(expected, actual, sizeof expected) == 0);
+
+        CHECK(flash_close() == FLASH_OK);
+        CHECK(flash_open() == FLASH_OK);
+        CHECK(flash_read(100, actual, sizeof actual) == FLASH_OK);
+        CHECK(memcmp(expected, actual, sizeof expected) == 0);
+    }
+    else if (strcmp(argv[1], "cross_sector_overwrite") == 0)
+    {
+        uint8_t initial[FLASH_SECTOR_SIZE + 4];
+        uint8_t replacement[FLASH_SECTOR_SIZE + 2];
+        uint8_t readback[sizeof initial];
+        const size_t address = FLASH_SECTOR_SIZE - 2;
+
+        memset(initial, 0x00, sizeof initial);
+        memset(replacement, 0xA5, sizeof replacement);
+        CHECK(flash_write(address, initial, sizeof initial) == FLASH_OK);
+        CHECK(flash_write(address + 1, replacement, sizeof replacement) == FLASH_OK);
+        CHECK(flash_read(address, readback, sizeof readback) == FLASH_OK);
+        CHECK(readback[0] == 0x00);
+        CHECK(memcmp(readback + 1, replacement, sizeof replacement) == 0);
+        CHECK(readback[sizeof readback - 1] == 0x00);
     }
     else if (strcmp(argv[1], "erase") == 0)
     {

@@ -42,7 +42,9 @@ The Debug executable is:
 Release executables are in the corresponding Release directory.
 The C library opens or creates its own 1 MiB backing image (flash.bin in the
 working directory). The example reads its first 16 bytes. The application
-never passes a filename or file handle. It does not write encrypted records.
+never passes a filename or file handle. The flash API permits direct
+byte overwrites to support future integrity tests; it does not emulate
+physical NOR programming constraints. The example does not write encrypted records.
 
 ## Visual Studio Code
 
@@ -113,7 +115,7 @@ files on save using .clang-format.
 
 ## Architecture
 
-- libs/flash: C11 static library with a file-backed NOR flash model.
+- libs/flash: C11 static library with a file-backed flash model with direct overwrites.
 - examples: C++20 example using the C API.
 - tests: CTest cases for the flash layer.
 - docs: design notes.
