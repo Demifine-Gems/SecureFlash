@@ -1,5 +1,5 @@
-# Initialize an x64 MSVC environment in the current PowerShell session.
-# Run this explicitly before configuring or building with MSVC.
+# Prepare an x64 MSVC environment and configure the native CMake build.
+# Run this in the PowerShell session that will build the project.
 [CmdletBinding()]
 param(
     [string]$InstallationPath
@@ -47,4 +47,27 @@ $env:CC = 'cl.exe'
 $env:CXX = 'cl.exe'
 
 Write-Host "MSVC environment ready (x64): $($compiler.Source)"
-Write-Host 'Run cmake --preset default, then cmake --build --preset debug.'
+foreach ($tool in @('cmake.exe', 'ctest.exe', 'ninja.exe'))
+{
+    if (-not (Get-Command $tool -CommandType Application -ErrorAction SilentlyContinue))
+    {
+        throw "Required tool not found: $tool"
+    }
+}
+
+# Configure from the repository root without changing the caller's location.
+Push-Location -LiteralPath (Join-Path $PSScriptRoot '..')
+try
+{
+    & cmake --preset default
+    if ($LASTEXITCODE -ne 0)
+    {
+        throw "CMake configuration failed (exit code $LASTEXITCODE)."
+    }
+}
+finally
+{
+    Pop-Location
+}
+
+Write-Host 'Environment ready. Run cmake --build --preset debug or release.'
