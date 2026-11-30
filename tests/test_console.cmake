@@ -27,9 +27,11 @@ function(run_console commands)
     endforeach()
 endfunction()
 
-run_console("write 100 Hello World\nread 100 11\nwrite 0x65 a\nread 100 11\nwrite 1048575 xx\nread -1 4\nread 100 0\nread 100 4 extra\nerase 256\nwrite 100\nunknown\nversion\nexit\n"
+run_console("write 100 Hello World\nread 100 11\nwrite 0x65 a\nflush\nread 100 11\nwrite 1048575 xx\nread -1 4\nread 100 0\nread 100 4 extra\nerase 256\nwrite 100\nunknown\nversion\nwrite 300 pending\nexit\n"
     "Flash library: "
+    "QUEUED: 11 bytes at 100"
     "OK: wrote 11 bytes at 100"
+    "OK: wrote 7 bytes at 300"
     "HEX: 48 65 6C 6C 6F 20 57 6F 72 6C 64"
     "TEXT: Hello World"
     "OK: wrote 1 bytes at 101"
@@ -40,8 +42,9 @@ run_console("write 100 Hello World\nread 100 11\nwrite 0x65 a\nread 100 11\nwrit
     "ERROR: unknown command or invalid arguments")
 
 # A second process must see the previous writes. EOF also closes the device.
-run_console("read 100 11\nerase 0\nread 100 2\n"
+run_console("read 100 11\nread 300 7\nerase 0\nread 100 2\n"
     "TEXT: Hallo World"
+    "TEXT: pending"
     "OK: erased sector 0"
     "HEX: FF FF"
     "TEXT: ..")

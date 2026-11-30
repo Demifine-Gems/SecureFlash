@@ -1,12 +1,13 @@
 /**
- * @file flash_demo.cpp
+ * @file main.cpp
  * @brief Interactive C++20 console for the public C flash API.
  */
-#include "flash.h"
+#include "FlashSession.h"
 
 #include <charconv>
 #include <cstddef>
 #include <cstdint>
+#include <future>
 #include <iomanip>
 #include <iostream>
 #include <sstream>
@@ -17,44 +18,12 @@
 
 namespace
 {
-/** @brief Owns an open flash session and closes it on scope exit. */
-class FlashSession
+/** @brief Track a submitted write until its worker result is available. */
+struct PendingWrite
 {
-public:
-    FlashSession() noexcept : m_status(flash_open())
-    {
-    }
-
-    ~FlashSession()
-    {
-        if (m_status == FLASH_OK)
-        {
-            flash_close();
-        }
-    }
-
-    FlashSession(const FlashSession &) = delete;
-    FlashSession &operator=(const FlashSession &) = delete;
-
-    /** @brief Return the status of opening the device. */
-    FlashStatus status() const noexcept
-    {
-        return m_status;
-    }
-
-    /** @brief Close explicitly so the caller can report any I/O error. */
-    FlashStatus close() noexcept
-    {
-        if (m_status != FLASH_OK)
-        {
-            return FLASH_NOT_OPEN;
-        }
-        m_status = FLASH_NOT_OPEN;
-        return flash_close();
-    }
-
-private:
-    FlashStatus m_status;
+    std::size_t address;
+    std::size_t size;
+    std::future<FlashStatus> result;
 };
 
 /** @brief Parse an unsigned decimal or 0x-prefixed hexadecimal number. */
@@ -105,16 +74,18 @@ void print_version()
 void print_help()
 {
     std::cout << "Commands:\n"
-              << "  write <address> <text>  Write or overwrite text bytes\n"
+              << "  write <address> <text>  Queue an asynchronous write\n"
+              << "  flush                   Wait for pending writes and report results\n"
               << "  read <address> <size>   Read bytes as hex and printable ASCII\n"
               << "  erase <sector>          Erase one sector to FF\n"
               << "  version                 Show loaded library version and ABI\n"
               << "  help                    Show commands\n"
-              << "  exit                    Close the flash image and exit\n"
+              << "  exit                    Drain writes, close the flash image and exit\n"
               << "Addresses and sizes: decimal or 0x-prefixed hexadecimal.\n";
 }
 
-void write_command(std::istringstream &args)
+void write_command(FlashSession &session, std::istringstream &args,
+                   std::vector<PendingWrite> &pending)
 {
     std::size_t address = 0;
     std::string text;
@@ -129,18 +100,35 @@ void write_command(std::istringstream &args)
         return;
     }
 
-    // The string owns the buffer for the duration of this synchronous C call.
+    // Copy the text into an owned buffer before handing it to the worker.
     const auto *bytes = reinterpret_cast<const std::uint8_t *>(text.data());
-    const auto status = flash_write(address, bytes, text.size());
-    if (status != FLASH_OK)
-    {
-        print_error(status);
-        return;
-    }
-    std::cout << "OK: wrote " << text.size() << " bytes at " << address << '\n';
+    pending.push_back({address, text.size(),
+                       session.write_async(address, {bytes, bytes + text.size()})});
+    std::cout << "QUEUED: " << text.size() << " bytes at " << address << '\n';
 }
 
-void read_command(std::istringstream &args)
+/** @brief Wait for submitted writes and report their actual completion status. */
+bool flush_writes(std::vector<PendingWrite> &pending)
+{
+    bool success = true;
+    for (auto &write : pending)
+    {
+        const auto status = write.result.get();
+        if (status == FLASH_OK)
+        {
+            std::cout << "OK: wrote " << write.size << " bytes at " << write.address << '\n';
+        }
+        else
+        {
+            print_error(status);
+            success = false;
+        }
+    }
+    pending.clear();
+    return success;
+}
+
+void read_command(FlashSession &session, std::istringstream &args)
 {
     std::size_t address = 0;
     std::size_t size = 0;
@@ -158,7 +146,7 @@ void read_command(std::istringstream &args)
     }
 
     std::vector<std::uint8_t> bytes(size);
-    const auto status = flash_read(address, bytes.data(), bytes.size());
+    const auto status = session.read(address, bytes);
     if (status != FLASH_OK)
     {
         print_error(status);
@@ -178,7 +166,7 @@ void read_command(std::istringstream &args)
     std::cout << '\n';
 }
 
-void erase_command(std::istringstream &args)
+void erase_command(FlashSession &session, std::istringstream &args)
 {
     std::size_t sector = 0;
     if (!read_number(args, sector) || !no_more_arguments(args))
@@ -186,7 +174,7 @@ void erase_command(std::istringstream &args)
         std::cout << "Usage: erase <sector>\n";
         return;
     }
-    const auto status = flash_erase_sector(sector);
+    const auto status = session.erase_sector(sector);
     if (status != FLASH_OK)
     {
         print_error(status);
@@ -195,9 +183,19 @@ void erase_command(std::istringstream &args)
     std::cout << "OK: erased sector " << sector << '\n';
 }
 
-/** @brief Process console commands synchronously until exit or end of input. */
-int run_console()
+/** @brief Process console commands; write operations run on the dedicated worker. */
+int run_console(FlashSession &session)
 {
+    std::vector<PendingWrite> pending;
+    bool success = true;
+    const auto drain = [&]
+    {
+        if (!flush_writes(pending))
+        {
+            success = false;
+        }
+    };
+
     print_help();
     std::string line;
     while (std::cout << "SecureFlash > " << std::flush, std::getline(std::cin, line))
@@ -210,15 +208,21 @@ int run_console()
         }
         if (command == "write")
         {
-            write_command(args);
+            write_command(session, args, pending);
+        }
+        else if (command == "flush" && no_more_arguments(args))
+        {
+            drain();
         }
         else if (command == "read")
         {
-            read_command(args);
+            drain();
+            read_command(session, args);
         }
         else if (command == "erase")
         {
-            erase_command(args);
+            drain();
+            erase_command(session, args);
         }
         else if (command == "version" && no_more_arguments(args))
         {
@@ -230,19 +234,21 @@ int run_console()
         }
         else if (command == "exit" && no_more_arguments(args))
         {
-            return 0;
+            drain();
+            return success ? 0 : 1;
         }
         else
         {
             std::cout << "ERROR: unknown command or invalid arguments. Type help.\n";
         }
     }
+    drain();
     if (!std::cin.eof())
     {
         std::cerr << "ERROR: console input failed\n";
         return 1;
     }
-    return 0;
+    return success ? 0 : 1;
 }
 } // namespace
 
@@ -256,14 +262,14 @@ int main()
     }
     print_version();
 
-    FlashSession session;
+    auto &session = FlashSession::instance();
     if (session.status() != FLASH_OK)
     {
         std::cerr << flash_status_string(session.status()) << '\n';
         return 1;
     }
 
-    const int result = run_console();
+    const int result = run_console(session);
     const auto status = session.close();
     if (status != FLASH_OK)
     {

@@ -6,8 +6,8 @@ if(CLANG_FORMAT_EXECUTABLE)
     file(GLOB_RECURSE SECUREFLASH_FORMAT_SOURCES CONFIGURE_DEPENDS
         "${PROJECT_SOURCE_DIR}/libs/*.c" "${PROJECT_SOURCE_DIR}/libs/*.h"
         "${PROJECT_SOURCE_DIR}/libs/*.cpp" "${PROJECT_SOURCE_DIR}/libs/*.hpp"
-        "${PROJECT_SOURCE_DIR}/examples/*.c" "${PROJECT_SOURCE_DIR}/examples/*.h"
-        "${PROJECT_SOURCE_DIR}/examples/*.cpp" "${PROJECT_SOURCE_DIR}/examples/*.hpp"
+        "${PROJECT_SOURCE_DIR}/src/*.c" "${PROJECT_SOURCE_DIR}/src/*.h"
+        "${PROJECT_SOURCE_DIR}/src/*.cpp" "${PROJECT_SOURCE_DIR}/src/*.hpp"
         "${PROJECT_SOURCE_DIR}/tests/*.c" "${PROJECT_SOURCE_DIR}/tests/*.h"
         "${PROJECT_SOURCE_DIR}/tests/*.cpp" "${PROJECT_SOURCE_DIR}/tests/*.hpp"
         "${PROJECT_SOURCE_DIR}/app/*.c" "${PROJECT_SOURCE_DIR}/app/*.h"
@@ -55,7 +55,7 @@ if(DOXYGEN_FOUND)
     set(DOXYGEN_EXTRACT_STATIC NO)
     set(DOXYGEN_RECURSIVE YES)
     set(DOXYGEN_FILE_PATTERNS *.h *.hpp *.c *.cpp)
-    doxygen_add_docs(docs "${PROJECT_SOURCE_DIR}/libs" "${PROJECT_SOURCE_DIR}/examples"
+    doxygen_add_docs(docs "${PROJECT_SOURCE_DIR}/libs" "${PROJECT_SOURCE_DIR}/src"
         COMMENT "Generating SecureFlash API documentation")
 else()
     message(STATUS "Doxygen not found; docs target unavailable")

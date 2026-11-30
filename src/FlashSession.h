@@ -1,0 +1,79 @@
+/**
+ * @file FlashSession.h
+ * @brief Thread-safe singleton interface to the C flash device.
+ */
+#ifndef SECUREFLASH_FLASH_SESSION_H
+#define SECUREFLASH_FLASH_SESSION_H
+
+#include "flash.h"
+
+#include <condition_variable>
+#include <cstddef>
+#include <cstdint>
+#include <future>
+#include <mutex>
+#include <queue>
+#include <span>
+#include <thread>
+#include <vector>
+
+/**
+ * @brief Owns one flash device and a dedicated FIFO writer thread.
+ * @warning All access to the device must go through this instance.
+ */
+class FlashSession
+{
+public:
+    /** @brief Get the unique instance; C++ guarantees thread-safe initialization. */
+    static FlashSession &instance();
+
+    FlashSession(const FlashSession &) = delete;
+    FlashSession &operator=(const FlashSession &) = delete;
+    FlashSession(FlashSession &&) = delete;
+    FlashSession &operator=(FlashSession &&) = delete;
+
+    /** @brief Return the opening status, or FLASH_NOT_OPEN after shutdown. */
+    FlashStatus status() const;
+
+    /**
+     * @brief Submit an owned buffer for writing on the worker thread.
+     * @return Future containing the actual flash operation result.
+     * @note Accepted requests are processed in FIFO order.
+     */
+    std::future<FlashStatus> write_async(std::size_t address, std::vector<std::uint8_t> data);
+
+    /**
+     * @brief Read synchronously into a caller-owned buffer.
+     * @note Wait for the relevant write future before reading newly submitted data.
+     */
+    FlashStatus read(std::size_t address, std::span<std::uint8_t> buffer);
+
+    /** @brief Erase a sector synchronously; wait for relevant writes first. */
+    FlashStatus erase_sector(std::size_t sector);
+
+    /** @brief Reject new operations, drain accepted writes, join and close the device. */
+    FlashStatus close();
+
+private:
+    struct WriteRequest
+    {
+        std::size_t address;
+        std::vector<std::uint8_t> data;
+        std::promise<FlashStatus> completion;
+    };
+
+    FlashSession();
+    ~FlashSession();
+
+    void writer_loop();
+
+    // Protect the queue, device status and all stateful C flash calls.
+    mutable std::mutex m_mutex;
+    std::mutex m_close_mutex;
+    std::condition_variable m_cv;
+    std::queue<WriteRequest> m_queue;
+    FlashStatus m_status;
+    std::jthread m_worker;
+};
+
+#endif

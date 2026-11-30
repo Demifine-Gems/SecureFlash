@@ -4,8 +4,8 @@ A small educational flash memory storage simulator in C and C++.
 
 ## Project status
 
-**Milestone 2:** interactive C++20 console using the versioned C11 flash library.
-Encrypted records and asynchronous storage are planned, not implemented yet.
+**Milestone 3:** thread-safe C++20 flash session with an asynchronous writer.
+Encrypted records and secure record storage are planned, not implemented yet.
 
 ## Build and run
 
@@ -265,7 +265,7 @@ again.
 
 CTest runs the registered flash unit tests, including overwrite,
 persistence, bounds checking, version reporting and the ABI v1 consumer
-test, plus an end-to-end console test. The project defines 12 tests. Test images are isolated
+test, an end-to-end console test and a concurrent session test. The project defines 13 tests. Test images are isolated
 in build directories rather than using the application's flash.bin.
 
 ### 5. Run the application
@@ -292,12 +292,13 @@ commands. No manual LoadLibrary or dlopen call is needed.
 
 | Command | Purpose |
 | --- | --- |
-| `write <address> <text>` | Write or overwrite text bytes at a byte address |
+| `write <address> <text>` | Queue an asynchronous write or overwrite at a byte address |
+| `flush` | Wait for pending writes and report their results |
 | `read <address> <size>` | Read a positive number of bytes, shown in hex and printable ASCII |
 | `erase <sector>` | Restore a 4 KiB sector to 0xFF (destructive) |
 | `version` | Query the loaded library release and ABI |
 | `help` | List commands |
-| `exit` | Close the device and exit |
+| `exit` | Drain pending writes, close the device and exit |
 
 Addresses, sizes and sector indices can be decimal or 0x-prefixed
 hexadecimal. Write stores the text bytes without a terminating null byte.
@@ -309,11 +310,14 @@ Example session (help text omitted):
 ```text
 Flash library: 1.0.0 (ABI 1)
 SecureFlash > write 100 Hello World
-OK: wrote 11 bytes at 100
+QUEUED: 11 bytes at 100
 SecureFlash > read 100 11
+OK: wrote 11 bytes at 100
 HEX: 48 65 6C 6C 6F 20 57 6F 72 6C 64
 TEXT: Hello World
 SecureFlash > write 101 a
+QUEUED: 1 bytes at 101
+SecureFlash > flush
 OK: wrote 1 bytes at 101
 SecureFlash > read 100 11
 HEX: 48 61 6C 6C 6F 20 57 6F 72 6C 64
@@ -324,13 +328,26 @@ SecureFlash > exit
 The C library owns a persistent 1 MiB image named flash.bin in the
 current working directory. Running from the repository root keeps the
 same image across Debug and Release. Existing contents are preserved.
-The C++ FlashSession class closes the flash device when it leaves scope
-(RAII), with explicit error checking on normal shutdown.
+The C++ FlashSession singleton opens the device once and starts a dedicated
+writer thread. It cannot be copied or moved. Its private destructor calls
+close() as a fallback; normal shutdown explicitly drains accepted writes,
+joins the worker and closes the image, checking the result.
+
+Each write request owns its data and returns a std::future<FlashStatus>.
+The worker processes a FIFO queue. A mutex serializes access to the C device
+and protects the queue and session state. The condition variable releases
+the mutex while waiting; lock_guard protects ordinary critical sections.
+Writes are reported as QUEUED until their futures complete. The console
+waits before read, erase, flush and exit (including EOF), so reads see the
+previous console writes. The wrapper's read method itself does not wait
+for queued writes; other callers must wait for relevant futures. All
+stateful C calls must go through the singleton. Once closed, the singleton
+cannot reopen the device in the same process.
 
 This milestone writes plaintext directly to the image. Do not store
-sensitive data. Commands are synchronous; there are no encrypted records,
-record IDs or worker threads yet. The flash API permits direct byte
-overwrites and does not emulate physical NOR programming constraints.
+sensitive data. There are no encrypted records or record IDs yet. The flash
+API permits direct byte overwrites and does not emulate physical NOR
+programming constraints.
 
 ### 6. Build output
 
@@ -388,7 +405,7 @@ Open Run and Debug (Ctrl+Shift+D) and select the profile for your platform:
 - **SecureFlash: Debug (Windows / MSVC)**
 - **SecureFlash: Debug (Linux / GDB)**
 
-Open flash_demo.cpp or flash.c, set a breakpoint with F9 and press F5.
+Open src/main.cpp, src/FlashSession.cpp or flash.c, set a breakpoint with F9 and press F5.
 The pre-launch task configures and builds the Debug executable. You can
 step into the shared C library as well as the C++ application.
 
@@ -567,13 +584,13 @@ for versioning rules and the regression-test strategy.
 ## Architecture
 
 - libs/flash: versioned C11 shared library with a file-backed flash model.
-- examples: interactive C++20 console using the shared C API.
+- src: interactive C++20 console and thread-safe FlashSession singleton.
 - tests: CTest cases for the flash layer.
 - docs: design notes.
 
 Planned: a C++ crypto library wrapping OpenSSL (AES-256-GCM and SHA-256),
-a secure record storage library with an asynchronous writer and synchronized
-reads, and integration of secure record operations into the console.
+a secure record storage library using the existing asynchronous flash
+writer, and integration of secure record operations into the console.
 
 See [flash design notes](docs/flash.md) for the API, limitations and decisions.
 

@@ -33,3 +33,15 @@ add_test(NAME flash.console
         "-DAPP=$<TARGET_FILE:flash_demo>"
         "-DWORK_DIR=${console_work_dir}"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/test_console.cmake")
+
+# Test the C++ singleton and its worker in a dedicated fixture directory.
+add_executable(test_flash_session test_flash_session.cpp)
+target_link_libraries(test_flash_session PRIVATE flash_session_lib)
+secureflash_enable_warnings(test_flash_session)
+set(session_work_dir "${CMAKE_CURRENT_BINARY_DIR}/work/$<CONFIG>/session")
+file(GENERATE OUTPUT "${session_work_dir}/.secureflash-test-directory"
+    CONTENT "SecureFlash session test fixture\n")
+add_test(NAME flash.session COMMAND test_flash_session)
+set_tests_properties(flash.session PROPERTIES
+    WORKING_DIRECTORY "${session_work_dir}"
+    TIMEOUT 20)

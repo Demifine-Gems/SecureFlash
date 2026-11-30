@@ -70,8 +70,17 @@ library without recompiling it, and compare exported symbols.
 The header provides extern "C" linkage for C++ callers. The C library has
 no dependencies on cryptography or C++ threading. Callers must serialize
 all API calls, including open and close. Simultaneous access to the same
-image from different processes is not supported. The future storage layer
-will serialize access within the process. CTest uses isolated working
+image from different processes is not supported. The C++ FlashSession
+singleton in src/FlashSession.h and src/FlashSession.cpp serializes all
+stateful calls within one process and performs writes on a dedicated FIFO
+worker thread. The queue owns every pending buffer, and futures report the
+actual result of each write. Reads and erases use the same mutex; callers
+must wait for relevant write futures to guarantee read-after-write order.
+The console does this before reads and erases. Shutdown rejects new work,
+drains the queue, joins the worker without holding the device mutex, and
+closes the image. The queue is unbounded in this educational implementation;
+submitting a write can briefly wait for the device mutex. Direct C access
+outside the wrapper is not synchronized. CTest uses isolated working
 directories so tests never operate on the application's image.
 
 ## Limitations
