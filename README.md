@@ -4,7 +4,7 @@ A small educational flash memory storage simulator in C and C++.
 
 ## Project status
 
-**Milestone 1:** raw flash simulator and C/C++ integration.
+**Milestone 2:** interactive C++20 console using the versioned C11 flash library.
 Encrypted records and asynchronous storage are planned, not implemented yet.
 
 ## Build and run
@@ -265,7 +265,7 @@ again.
 
 CTest runs the registered flash unit tests, including overwrite,
 persistence, bounds checking, version reporting and the ABI v1 consumer
-test. The current milestone defines 11 tests. Test images are isolated
+test, plus an end-to-end console test. The project defines 12 tests. Test images are isolated
 in build directories rather than using the application's flash.bin.
 
 ### 5. Run the application
@@ -286,22 +286,51 @@ in build directories rather than using the application's flash.bin.
 
 Build the corresponding configuration before running it.
 
-Expected output on the first run with a new flash image:
+The application loads the shared C library through normal dynamic linking,
+checks the ABI version, opens the flash device and displays the available
+commands. No manual LoadLibrary or dlopen call is needed.
+
+| Command | Purpose |
+| --- | --- |
+| `write <address> <text>` | Write or overwrite text bytes at a byte address |
+| `read <address> <size>` | Read a positive number of bytes, shown in hex and printable ASCII |
+| `erase <sector>` | Restore a 4 KiB sector to 0xFF (destructive) |
+| `version` | Query the loaded library release and ABI |
+| `help` | List commands |
+| `exit` | Close the device and exit |
+
+Addresses, sizes and sector indices can be decimal or 0x-prefixed
+hexadecimal. Write stores the text bytes without a terminating null byte.
+Whitespace separating the address from the text is skipped. Read displays
+non-printable ASCII bytes as dots.
+
+Example session (help text omitted):
 
 ```text
 Flash library: 1.0.0 (ABI 1)
-First 16 bytes of flash memory:
-FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF
+SecureFlash > write 100 Hello World
+OK: wrote 11 bytes at 100
+SecureFlash > read 100 11
+HEX: 48 65 6C 6C 6F 20 57 6F 72 6C 64
+TEXT: Hello World
+SecureFlash > write 101 a
+OK: wrote 1 bytes at 101
+SecureFlash > read 100 11
+HEX: 48 61 6C 6C 6F 20 57 6F 72 6C 64
+TEXT: Hallo World
+SecureFlash > exit
 ```
 
-The C library opens or creates a persistent 1 MiB image named flash.bin in
-the current working directory. Running from the repository root keeps the
-same image across Debug and Release. Existing contents are not reset when
-the application is restarted. The demo reads the first 16 bytes; encryption
-and the interactive console are not implemented yet.
+The C library owns a persistent 1 MiB image named flash.bin in the
+current working directory. Running from the repository root keeps the
+same image across Debug and Release. Existing contents are preserved.
+The C++ FlashSession class closes the flash device when it leaves scope
+(RAII), with explicit error checking on normal shutdown.
 
-The flash API permits direct byte overwrites for future integrity tests;
-it does not emulate physical NOR programming constraints.
+This milestone writes plaintext directly to the image. Do not store
+sensitive data. Commands are synchronous; there are no encrypted records,
+record IDs or worker threads yet. The flash API permits direct byte
+overwrites and does not emulate physical NOR programming constraints.
 
 ### 6. Build output
 
@@ -538,13 +567,13 @@ for versioning rules and the regression-test strategy.
 ## Architecture
 
 - libs/flash: versioned C11 shared library with a file-backed flash model.
-- examples: C++20 example using the C API.
+- examples: interactive C++20 console using the shared C API.
 - tests: CTest cases for the flash layer.
 - docs: design notes.
 
 Planned: a C++ crypto library wrapping OpenSSL (AES-256-GCM and SHA-256),
 a secure record storage library with an asynchronous writer and synchronized
-reads, and a console application.
+reads, and integration of secure record operations into the console.
 
 See [flash design notes](docs/flash.md) for the API, limitations and decisions.
 

@@ -23,3 +23,13 @@ file(GENERATE OUTPUT "${abi_work_dir}/.secureflash-test-directory"
     CONTENT "SecureFlash ABI v1 test fixture\n")
 add_test(NAME flash.abi_v1 COMMAND test_flash_abi_v1)
 set_tests_properties(flash.abi_v1 PROPERTIES WORKING_DIRECTORY "${abi_work_dir}")
+
+# Exercise the console against the shared library using redirected input.
+set(console_work_dir "${CMAKE_CURRENT_BINARY_DIR}/work/$<CONFIG>/console")
+file(GENERATE OUTPUT "${console_work_dir}/.secureflash-test-directory"
+    CONTENT "SecureFlash console test fixture\n")
+add_test(NAME flash.console
+    COMMAND "${CMAKE_COMMAND}"
+        "-DAPP=$<TARGET_FILE:flash_demo>"
+        "-DWORK_DIR=${console_work_dir}"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/test_console.cmake")
