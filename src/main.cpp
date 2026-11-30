@@ -2,13 +2,17 @@
  * @file main.cpp
  * @brief Interactive C++20 console for the public C flash API.
  */
+#include "Encrypter.h"
 #include "FlashSession.h"
 
 #include <charconv>
 #include <cstddef>
+#include <cstdlib>
+#include <exception>
 #include <future>
 #include <iomanip>
 #include <iostream>
+#include <memory>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -74,18 +78,21 @@ void print_version()
 void print_help()
 {
     std::cout << "Commands:\n"
-              << "  write <address> <text>  Queue an asynchronous write\n"
+              << "  write <address> <text>  Encrypt and queue a record\n"
+              << "  raw-write <address> <text>  Queue unencrypted bytes (diagnostic)\n"
               << "  flush                   Wait for pending writes and report results\n"
-              << "  read <address> <size>   Read bytes as hex and printable ASCII\n"
+              << "  read <address> <size>   Verify and decrypt (original plaintext size)\n"
+              << "  raw-read <address> <size>  Read stored bytes (diagnostic)\n"
               << "  erase <sector>          Erase one sector to FF\n"
               << "  version                 Show loaded library version and ABI\n"
               << "  help                    Show commands\n"
               << "  exit                    Drain writes, close the flash image and exit\n"
-              << "Addresses and sizes: decimal or 0x-prefixed hexadecimal.\n";
+              << "Addresses and sizes: decimal or 0x-prefixed hexadecimal.\n"
+              << "Encrypted operations require SECUREFLASH_KEY (64 hex characters).\n";
 }
 
-void write_command(FlashSession &session, std::istringstream &args,
-                   std::vector<PendingWrite> &pending)
+void write_command(FlashSession &session, const Encrypter *encrypter, bool raw,
+                   std::istringstream &args, std::vector<PendingWrite> &pending)
 {
     std::size_t address = 0;
     std::string text;
@@ -100,10 +107,34 @@ void write_command(FlashSession &session, std::istringstream &args,
         return;
     }
 
-    // Copy the text into an owned buffer before handing it to the worker.
+    if (!raw && encrypter == nullptr)
+    {
+        std::cout << "ERROR: SECUREFLASH_KEY is required for encrypted operations\n";
+        return;
+    }
+    const auto stored_size = raw ? text.size() : Encrypter::record_size(text.size());
+    if (!valid_range(address, stored_size))
+    {
+        print_error(FLASH_OUT_OF_BOUNDS);
+        return;
+    }
+
     ByteBuffer buffer(text.begin(), text.end());
-    pending.push_back({address, text.size(), session.write_async(address, std::move(buffer))});
-    std::cout << "QUEUED: " << text.size() << " bytes at " << address << '\n';
+    if (!raw)
+    {
+        try
+        {
+            buffer = encrypter->encrypt(buffer);
+        }
+        catch (const std::exception &error)
+        {
+            std::cout << "ERROR: " << error.what() << '\n';
+            return;
+        }
+    }
+    // One request owns the complete record, including the hash and authentication tag.
+    pending.push_back({address, stored_size, session.write_async(address, std::move(buffer))});
+    std::cout << "QUEUED: " << stored_size << " bytes at " << address << '\n';
 }
 
 /** @brief Wait for submitted writes and report their actual completion status. */
@@ -127,7 +158,8 @@ bool flush_writes(std::vector<PendingWrite> &pending)
     return success;
 }
 
-void read_command(FlashSession &session, std::istringstream &args)
+void read_command(FlashSession &session, const Encrypter *encrypter, bool raw,
+                  std::istringstream &args)
 {
     std::size_t address = 0;
     std::size_t size = 0;
@@ -144,12 +176,38 @@ void read_command(FlashSession &session, std::istringstream &args)
         return;
     }
 
-    ByteBuffer bytes(size);
+    if (!raw && encrypter == nullptr)
+    {
+        std::cout << "ERROR: SECUREFLASH_KEY is required for encrypted operations\n";
+        return;
+    }
+    const auto stored_size = raw ? size : Encrypter::record_size(size);
+    if (!valid_range(address, stored_size))
+    {
+        print_error(FLASH_OUT_OF_BOUNDS);
+        return;
+    }
+
+    // Read the complete record in one synchronized flash operation.
+    ByteBuffer bytes(stored_size);
     const auto status = session.read(address, bytes);
     if (status != FLASH_OK)
     {
         print_error(status);
         return;
+    }
+
+    if (!raw)
+    {
+        try
+        {
+            bytes = encrypter->decrypt(bytes);
+        }
+        catch (const std::exception &error)
+        {
+            std::cout << "ERROR: " << error.what() << '\n';
+            return;
+        }
     }
 
     std::cout << "HEX:" << std::hex << std::uppercase << std::setfill('0');
@@ -183,7 +241,7 @@ void erase_command(FlashSession &session, std::istringstream &args)
 }
 
 /** @brief Process console commands; write operations run on the dedicated worker. */
-int run_console(FlashSession &session)
+int run_console(FlashSession &session, const Encrypter *encrypter)
 {
     std::vector<PendingWrite> pending;
     bool success = true;
@@ -205,18 +263,18 @@ int run_console(FlashSession &session)
         {
             continue;
         }
-        if (command == "write")
+        if (command == "write" || command == "raw-write")
         {
-            write_command(session, args, pending);
+            write_command(session, encrypter, command == "raw-write", args, pending);
         }
         else if (command == "flush" && no_more_arguments(args))
         {
             drain();
         }
-        else if (command == "read")
+        else if (command == "read" || command == "raw-read")
         {
             drain();
-            read_command(session, args);
+            read_command(session, encrypter, command == "raw-read", args);
         }
         else if (command == "erase")
         {
@@ -261,6 +319,21 @@ int main()
     }
     print_version();
 
+    // A missing key leaves only the explicit raw diagnostic commands available.
+    std::unique_ptr<Encrypter> encrypter;
+    if (const char *key = std::getenv("SECUREFLASH_KEY"); key != nullptr)
+    {
+        try
+        {
+            encrypter = std::make_unique<Encrypter>(key);
+        }
+        catch (const std::exception &error)
+        {
+            std::cerr << "ERROR: " << error.what() << '\n';
+            return 1;
+        }
+    }
+
     auto &session = FlashSession::instance();
     if (session.status() != FLASH_OK)
     {
@@ -268,7 +341,7 @@ int main()
         return 1;
     }
 
-    const int result = run_console(session);
+    const int result = run_console(session, encrypter.get());
     const auto status = session.close();
     if (status != FLASH_OK)
     {

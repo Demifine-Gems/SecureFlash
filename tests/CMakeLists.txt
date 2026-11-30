@@ -58,3 +58,10 @@ target_link_libraries(test_flash_session_locking PRIVATE Threads::Threads)
 secureflash_enable_warnings(test_flash_session_locking)
 add_test(NAME flash.session_locking COMMAND test_flash_session_locking)
 set_tests_properties(flash.session_locking PROPERTIES TIMEOUT 20)
+
+# Unit tests for encrypted records and authentication failure.
+add_executable(test_encrypter test_encrypter.cpp)
+target_link_libraries(test_encrypter PRIVATE encrypter_lib)
+secureflash_enable_warnings(test_encrypter)
+add_test(NAME crypto.encrypter COMMAND test_encrypter)
+set_tests_properties(crypto.encrypter PROPERTIES TIMEOUT 20)

@@ -121,7 +121,9 @@ This is a functional storage simulator, not a physical NOR emulator.
 It does not enforce bit-transition rules or page-program alignment, or
 simulate wear, timing, power failures, bad sectors or device-specific commands. Writes flush the C stream, but fflush is not a guarantee of
 physical durability or atomicity. I/O failures may leave partially modified
-data. The future record format will include integrity and commit validation.
+data. The encrypted record format includes integrity validation, but not atomic commit recovery.
 
-No keys, encryption or authentication exist at this layer. Do not store
-sensitive plaintext in the current demonstration.
+No keys, encryption or authentication exist at the C flash layer.
+The C++ Encrypter encrypts and authenticates data before submitting a
+complete record to FlashSession. See the [encrypted record format](crypto.md).
+Do not store sensitive data in this educational demonstration.

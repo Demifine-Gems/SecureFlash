@@ -5,7 +5,7 @@
 #ifndef SECUREFLASH_FLASH_SESSION_H
 #define SECUREFLASH_FLASH_SESSION_H
 
-#include "flash.h"
+#include "ByteBuffer.h"
 
 #include <condition_variable>
 #include <cstddef>
@@ -14,12 +14,6 @@
 #include <queue>
 #include <thread>
 #include <vector>
-
-/** @brief Shared byte type for the C flash API and cryptographic buffers. */
-using Byte = FlashByte;
-
-/** @brief Contiguous, owning buffer of bytes used by the C++ flash API. */
-using ByteBuffer = std::vector<Byte>;
 
 /**
  * @brief Owns one flash device and a dedicated FIFO writer thread.

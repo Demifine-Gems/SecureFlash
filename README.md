@@ -4,8 +4,8 @@ A small educational flash memory storage simulator in C and C++.
 
 ## Project status
 
-**Milestone 3:** thread-safe C++20 flash session with an asynchronous writer.
-Encrypted records and secure record storage are planned, not implemented yet.
+**Milestone 4:** authenticated encrypted records with OpenSSL, backed by the
+thread-safe C++20 flash session and its asynchronous writer.
 
 ## Build and run
 
@@ -16,14 +16,16 @@ Encrypted records and secure record storage are planned, not implemented yet.
 | Git | Clone and update the repository |
 | CMake 3.21 or newer | Configure and build the project |
 | Ninja | Ninja Multi-Config build generator |
+| OpenSSL 3.0 or newer | libcrypto development headers and libraries |
 | C11 and C++20 compiler | MSVC or another compatible toolchain on Windows; GCC/G++ or Clang on Linux |
 | Visual Studio Code | Optional editor and debugger integration |
 | GDB | Linux debugging only |
 | clang-format and Doxygen | Optional source formatting and API documentation |
 
 A recent CMake version (3.24+) is recommended for the optional clean
-configuration command described below. The current milestone uses only the
-standard C and C++ libraries: OpenSSL is not required yet.
+configuration command described below. CMake locates OpenSSL through
+find_package(OpenSSL) and links the C++ Encrypter against OpenSSL::Crypto.
+The C flash library itself remains independent of OpenSSL.
 
 ### 2. Windows setup (MSVC)
 
@@ -156,13 +158,13 @@ or Debian 12 or later). Install the compiler and build tools:
 
 ```bash
 sudo apt update
-sudo apt install build-essential git cmake ninja-build gdb
+sudo apt install build-essential git cmake ninja-build gdb libssl-dev openssl
 ```
 
 #### Fedora
 
 ```bash
-sudo dnf install gcc gcc-c++ git cmake ninja-build gdb
+sudo dnf install gcc gcc-c++ git cmake ninja-build gdb openssl-devel openssl
 ```
 
 Verify the installation:
@@ -216,6 +218,21 @@ manual configuration above instead.
 
 ### 4. Configure, build and test (same build commands on both systems)
 
+Install the OpenSSL development package before configuring. On Windows,
+one option is [vcpkg](https://learn.microsoft.com/vcpkg/). With an installed
+vcpkg and VCPKG_ROOT pointing to it, run in PowerShell:
+
+    & "$env:VCPKG_ROOT/vcpkg.exe" install openssl:x64-windows
+    $env:CMAKE_TOOLCHAIN_FILE = "$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
+
+Use a fresh build/native directory when adding or changing the toolchain;
+back up any manually stored flash images first. Then run the existing
+prepare-env.ps1 helper. Alternatively configure with OPENSSL_ROOT_DIR
+pointing to a compatible OpenSSL installation. The libcrypto runtime DLL
+must be available at execution time (beside the executable or on PATH).
+Cross builds require OpenSSL compiled for the target, not the host.
+
+
 Run these commands from the repository root, either in VS Code's
 integrated terminal or the appropriate system terminal.
 
@@ -266,7 +283,8 @@ again.
 CTest runs the registered flash unit tests, including overwrite,
 persistence, bounds checking, version reporting and the ABI v1 consumer
 test, an end-to-end console test, a concurrent session test and a lock
-independence regression test. The project defines 14 tests. Test images are isolated
+independence regression test, plus encrypted record unit tests.
+The project defines 15 tests. Test images are isolated
 in build directories rather than using the application's flash.bin.
 
 ### 5. Run the application
@@ -293,38 +311,61 @@ commands. No manual LoadLibrary or dlopen call is needed.
 
 | Command | Purpose |
 | --- | --- |
-| `write <address> <text>` | Queue an asynchronous write or overwrite at a byte address |
+| `write <address> <text>` | Encrypt and queue a complete record at a byte address |
+| `raw-write <address> <text>` | Write unencrypted bytes for diagnostics |
 | `flush` | Wait for pending writes and report their results |
-| `read <address> <size>` | Read a positive number of bytes, shown in hex and printable ASCII |
+| `read <address> <size>` | Verify and decrypt a record; size is the original plaintext length |
+| `raw-read <address> <size>` | Inspect the stored bytes without decryption |
 | `erase <sector>` | Restore a 4 KiB sector to 0xFF (destructive) |
 | `version` | Query the loaded library release and ABI |
 | `help` | List commands |
 | `exit` | Drain pending writes, close the device and exit |
 
 Addresses, sizes and sector indices can be decimal or 0x-prefixed
-hexadecimal. Write stores the text bytes without a terminating null byte.
-Whitespace separating the address from the text is skipped. Read displays
-non-printable ASCII bytes as dots.
+hexadecimal. Text is stored without a terminating null byte. Whitespace
+separating the address from the text is skipped. Read displays decrypted
+bytes as hex and printable ASCII. Raw commands are diagnostic only.
+
+Before running encrypted commands, supply a random 256-bit key as exactly
+64 hexadecimal characters through SECUREFLASH_KEY. For example, with the
+OpenSSL CLI available:
+
+    # Bash (generate once for a new demonstration)
+    export SECUREFLASH_KEY="$(openssl rand -hex 32)"
+
+    # PowerShell (generate once for a new demonstration)
+    $env:SECUREFLASH_KEY = (openssl rand -hex 32).Trim()
+
+Keep the same key securely outside the flash image for later runs. Do not
+regenerate it when reading existing records. No default key is embedded.
+An invalid key prevents startup; without a key only raw operations work.
+Environment variables and raw commands are for this educational demo,
+not production key management.
 
 Example session (help text omitted):
 
 ```text
 Flash library: 1.1.0 (ABI 1)
 SecureFlash > write 100 Hello World
-QUEUED: 11 bytes at 100
+QUEUED: 79 bytes at 100
 SecureFlash > read 100 11
-OK: wrote 11 bytes at 100
+OK: wrote 79 bytes at 100
 HEX: 48 65 6C 6C 6F 20 57 6F 72 6C 64
 TEXT: Hello World
-SecureFlash > write 101 a
-QUEUED: 1 bytes at 101
-SecureFlash > flush
-OK: wrote 1 bytes at 101
-SecureFlash > read 100 11
-HEX: 48 61 6C 6C 6F 20 57 6F 72 6C 64
-TEXT: Hallo World
+SecureFlash > raw-read 100 4
+HEX: 53 46 01 00
+TEXT: SF..
 SecureFlash > exit
 ```
+
+AES-256-GCM uses a fresh 12-byte random nonce for each encryption. The
+record format is a 20-byte header (magic, length, nonce), ciphertext,
+32-byte SHA-256 of ciphertext, then a 16-byte authentication tag.
+Each encrypted write occupies the plaintext length plus 68 bytes.
+Choose non-overlapping addresses manually; overwriting part of an
+encrypted record invalidates it. Reads require the original plaintext
+length and starting address. Existing raw data is not automatically
+converted; use raw-read to inspect it.
 
 The C library owns a persistent 1 MiB image named flash.bin in the
 current working directory. Running from the repository root keeps the
@@ -337,7 +378,7 @@ joins the worker and closes the image, checking the result.
 The C library defines FlashByte as unsigned char and requires eight-bit
 bytes. The C++ layer aliases FlashByte as Byte and uses ByteBuffer
 (std::vector<Byte>) for reads and writes. These byte pointers are directly
-compatible with OpenSSL; the project does not depend on OpenSSL yet.
+compatible with OpenSSL. The common aliases live in src/ByteBuffer.h.
 Reads fill a caller-owned, pre-sized buffer by reference. Writes take the
 buffer by value (copy or move), so the queued request owns the data, and
 return a std::future<FlashStatus>.
@@ -357,10 +398,13 @@ for queued writes; other callers must wait for relevant futures. All
 stateful C calls must go through the singleton. Once closed, the singleton
 cannot reopen the device in the same process.
 
-This milestone writes plaintext directly to the image. Do not store
-sensitive data. There are no encrypted records or record IDs yet. The flash
-API permits direct byte overwrites and does not emulate physical NOR
-programming constraints.
+The Encrypter class uses the EVP API and RAII-owned OpenSSL contexts.
+The console encrypts before queuing a write and checks both SHA-256 and
+the authenticated GCM tag before displaying plaintext. SHA-256 alone is
+not authentication: GCM provides keyed integrity. The raw commands can
+bypass encryption; do not use this simulator for sensitive data. It has no
+record index, crash-atomic commits, replay prevention or production key
+management. The flash API permits direct byte overwrites.
 
 ### 6. Build output
 
@@ -597,13 +641,12 @@ for versioning rules and the regression-test strategy.
 ## Architecture
 
 - libs/flash: versioned C11 shared library with a file-backed flash model.
-- src: interactive C++20 console and thread-safe FlashSession singleton.
-- tests: CTest cases for the flash layer.
+- src: interactive C++20 console, thread-safe FlashSession singleton,
+  common ByteBuffer types and independent OpenSSL Encrypter class.
+- tests: CTest cases for the flash and crypto layers.
 - docs: design notes.
 
-Planned: a C++ crypto library wrapping OpenSSL (AES-256-GCM and SHA-256),
-a secure record storage library using the existing asynchronous flash
-writer, and integration of secure record operations into the console.
+Planned: record allocation/indexing and explicit commit validation.
 
 See [flash design notes](docs/flash.md) for the API, limitations and decisions.
 
