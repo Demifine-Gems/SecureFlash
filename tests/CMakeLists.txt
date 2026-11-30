@@ -1,0 +1,8 @@
+add_executable(test_flash test_flash.c)
+target_link_libraries(test_flash PRIVATE flash_lib)
+if(MSVC)
+    target_compile_definitions(test_flash PRIVATE _CRT_SECURE_NO_WARNINGS)
+endif()
+foreach(case erased persistence bounds programming erase invalid_image invalid_arguments)
+    add_test(NAME flash.${case} COMMAND test_flash ${case})
+endforeach()

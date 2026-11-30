@@ -1,0 +1,8 @@
+add_library(flash_lib STATIC flash.c)
+target_include_directories(flash_lib PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+if(MSVC)
+    target_compile_options(flash_lib PRIVATE /W4)
+    target_compile_definitions(flash_lib PRIVATE _CRT_SECURE_NO_WARNINGS)
+else()
+    target_compile_options(flash_lib PRIVATE -Wall -Wextra -Wpedantic)
+endif()

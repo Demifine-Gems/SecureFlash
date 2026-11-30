@@ -66,3 +66,8 @@ vcpkg_installed/
 # test output & cache
 Testing/
 .cache/
+
+# Runtime flash images and local key material
+*.bin
+*.key
+CMakeUserPresets.json
