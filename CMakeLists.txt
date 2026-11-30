@@ -1,4 +1,14 @@
-cmake_minimum_required(VERSION 3.21)
+cmake_minimum_required(VERSION 3.30)
+
+# Visual Studio/MSBuild supplies the compiler and SDK environment automatically.
+# Only enforce this for the native Windows preset, not external toolchains.
+if(SECUREFLASH_NATIVE_WINDOWS AND NOT CMAKE_GENERATOR MATCHES "^Visual Studio ")
+    message(FATAL_ERROR
+        "The native Windows preset requires a Visual Studio generator. "
+        "Install Visual Studio with Desktop development with C++ and use "
+        "CMake 4.2+ for VS 2026. Clean the build directory and reconfigure.")
+endif()
+
 project(SecureFlash VERSION 0.1.0 LANGUAGES C CXX)
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)

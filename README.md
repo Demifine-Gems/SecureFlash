@@ -14,29 +14,33 @@ Encrypted records and asynchronous storage are planned, not implemented yet.
 | Tool | Purpose |
 | --- | --- |
 | Git | Clone and update the repository |
-| CMake 3.21 or newer | Configure and build the project |
-| Ninja | Ninja Multi-Config build generator |
+| CMake 3.30 or newer (4.2+ for Visual Studio 2026) | Configure and build the project |
+| Ninja | Linux native and cross-compilation generator |
 | C11 and C++20 compiler | MSVC on Windows; GCC/G++ or Clang on Linux |
 | Visual Studio Code | Optional editor and debugger integration |
 | GDB | Linux debugging only |
 | clang-format and Doxygen | Optional source formatting and API documentation |
 
-A recent CMake version (3.24+) is recommended for the optional clean
-configuration command described below. The current milestone uses only the
+The presets use host-specific includes (schema version 9, CMake 3.30+).
+Windows native builds use the automatically discovered Visual Studio generator
+and MSBuild. Linux native builds and cross builds use Ninja Multi-Config. The current milestone uses only the
 standard C and C++ libraries: OpenSSL is not required yet.
 
 ### 2. Windows setup (MSVC)
 
 #### Install the tools
 
-Open a regular Windows PowerShell terminal. Install Git, CMake and Ninja
+Open a regular Windows PowerShell terminal. Install Git and CMake
 using Windows Package Manager (winget):
 
 ```powershell
 winget install --id Git.Git -e
 winget install --id Kitware.CMake -e
-winget install --id Ninja-build.Ninja -e
 ```
+
+If CMake is already installed, use `winget upgrade --id Kitware.CMake -e`
+when an update is needed. Native Windows builds do not require Ninja;
+install it with `winget install --id Ninja-build.Ninja -e` for cross builds.
 
 If a tool is already installed, you do not need to install it again.
 Alternatively, use the official [Git](https://git-scm.com/download/win),
@@ -45,11 +49,12 @@ Alternatively, use the official [Git](https://git-scm.com/download/win),
 For a manual installation, add the directories containing the executables
 to PATH (for CMake, select the installer's PATH option).
 
-Install [Visual Studio 2022 Build Tools](https://visualstudio.microsoft.com/downloads/)
+Install [Visual Studio 2022 or 2026 (Community or Build Tools)](https://visualstudio.microsoft.com/downloads/)
 and select the **Desktop development with C++** workload. Make sure that
 the following components are installed:
 
-- MSVC v143 C++ x64/x86 build tools.
+- MSVC C++ x64/x86 build tools (v143 for VS 2022, v145 for VS 2026).
+- MSBuild (provided by the Visual Studio installation).
 - A supported Windows 10 or Windows 11 SDK.
 
 The full Visual Studio IDE is not required. The CMake component in the
@@ -58,25 +63,26 @@ workload is optional if you installed CMake separately.
 Install [Visual Studio Code](https://code.visualstudio.com/download) if
 you want to use the editor and debugger.
 
-#### Initialize the MSVC environment
+#### Verify the installation
 
-Close VS Code and any terminals opened before installing the tools.
-From the Windows Start menu, open **x64 Native Tools Command Prompt for VS 2022**
-or **Developer PowerShell for VS 2022** configured for the x64 target.
-These terminals initialize the compiler, linker, include and library paths.
-
-Verify the installation:
+Close VS Code and any terminals opened before installing the tools, then
+open a normal PowerShell terminal:
 
 ```powershell
 git --version
 cmake --version
-ninja --version
-cl
 ```
 
-The cl command should display the Microsoft C/C++ compiler version
-for x64. CMake must be at least 3.21. Do not configure with a regular
-terminal that cannot find the compiler.
+CMake must be at least 3.30, or 4.2 when using Visual Studio 2026.
+The native Windows preset lets CMake discover an installed Visual Studio
+generator and configures the x64 target. MSBuild selects the compiler,
+standard headers, libraries and Windows SDK from the installed toolchain.
+There is no need to run vcvarsall.bat, Launch-VsDevShell.ps1 or cl manually.
+
+If CMake cannot discover Visual Studio, check the C++ workload and SDK
+in Visual Studio Installer and verify that the CMake version supports the
+installed Visual Studio version. The native preset intentionally rejects
+non-Visual Studio generators on Windows.
 
 #### Open the repository
 
@@ -90,18 +96,16 @@ cd SecureFlash
 The repository requires an authorized GitHub account while it is private.
 If you already have a clone, navigate to its root directory instead.
 
-To use VS Code, launch it from the same developer terminal:
+To use VS Code, launch it from the normal PowerShell terminal:
 
 ```powershell
 code .
 ```
 
 Open an integrated terminal in VS Code (Terminal > New Terminal) and
-repeat the version checks if necessary. The terminal should inherit the
-MSVC environment. Close existing VS Code windows first to avoid inheriting
-an older environment. If the code command is unavailable, install VS Code
-with its PATH option, or open the folder and let the CMake Tools extension
-initialize a Visual Studio compiler environment.
+repeat the CMake version check if necessary. A normal PowerShell terminal
+is sufficient for the native preset. If the code command is unavailable,
+install VS Code with its PATH option or use File > Open Folder.
 
 ### 3. Linux setup
 
@@ -132,8 +136,11 @@ g++ --version
 gdb --version
 ```
 
-If the distribution provides CMake older than 3.21, install a newer
-version from the [official CMake downloads](https://cmake.org/download/).
+If the distribution provides CMake older than 3.30 (including the default
+packages in some supported Ubuntu and Debian versions), install a newer
+version from the [official CMake downloads](https://cmake.org/download/)
+or [Kitware's APT repository](https://apt.kitware.com/) on supported Ubuntu
+releases. Verify `cmake --version` before configuring.
 Use a compiler with C11/C++20 support. GCC 12 or later is recommended.
 
 If you prefer Clang, install clang and select it before the first
@@ -179,7 +186,8 @@ cmake --build --preset release
 ctest --preset release
 ```
 
-Ninja Multi-Config allows Debug and Release to coexist in build/native.
+The Visual Studio generator on Windows and Ninja Multi-Config on Linux
+both allow Debug and Release to coexist in build/native.
 Debug is suitable for breakpoints and inspecting variables; Release
 enables compiler optimizations. No separate configure command is needed
 when switching between these configurations.
@@ -264,18 +272,16 @@ extensions when prompted, or search for the following in Extensions
   (optional).
 
 The CMake Tools extension is not a replacement for the CMake executable.
-On Windows, start VS Code with the MSVC developer environment as described
-above.
+Use an up-to-date extension that supports CMakePresets.json schema 9.
+On Windows, the normal PowerShell terminal is sufficient.
 
 ### Configure and compile
 
-1. Open the Command Palette (Ctrl+Shift+P).
-2. Run CMake: Select Configure Preset and choose default.
-3. Run CMake: Configure.
-4. Choose debug or release using CMake: Select Build Preset.
-5. Run CMake: Build.
-
-Alternatively, the repository includes preconfigured VS Code tasks:
+Use the repository's preconfigured VS Code tasks or the terminal commands
+in the Build and run section. The tasks invoke the exact same CMake CLI
+presets rather than selecting a compiler or generator independently.
+This ensures that Ctrl+Shift+B and F5 use the same build configuration
+as a normal terminal.
 
 | Action | Command |
 | --- | --- |
@@ -312,17 +318,19 @@ share the same source code but use separate compiled binaries.
 | Symptom | What to check |
 | --- | --- |
 | cmake is not recognized / command not found | Install CMake, check PATH, and restart VS Code and terminals. Run cmake --version. |
-| ninja is not recognized / CMAKE_MAKE_PROGRAM is not set | Install Ninja, ensure it is on PATH, and reconfigure. |
-| cl is not recognized / no C or C++ compiler found | Install the MSVC C++ workload and use an x64 developer terminal on Windows; install GCC/G++ or Clang on Linux. |
+| ninja is not recognized / CMAKE_MAKE_PROGRAM is not set | For Linux and cross builds, install Ninja, ensure it is on PATH, and reconfigure. Windows native builds use MSBuild. |
+| No C or C++ compiler found | Install the Visual Studio C++ workload and SDK on Windows; install GCC/G++ or Clang on Linux. |
+| MSVC C1083: cannot open include file stddef.h | If upgrading from the old Ninja-based Windows preset, remove the old build/native directory and configure again. Use the Visual Studio generator; if the error persists, repair the C++ workload and SDK. |
+| Visual Studio generator not found | Install the C++ workload and use a CMake version that supports your Visual Studio installation (4.2+ for VS 2026). |
 | CMake cannot find CMakePresets.json | Open a terminal in the SecureFlash repository root. |
-| Unsupported preset version | Upgrade CMake to at least 3.21. |
+| Unsupported preset version | Upgrade CMake to at least 3.30 (4.2+ for VS 2026). |
 | Generator or compiler mismatch | Use a clean build directory when changing the compiler or generator. |
 | Executable or DLL not found | Build the selected configuration first and use the bin/Debug or bin/Release paths. Keep the DLL beside the executable. |
 | Cannot overwrite a DLL or EXE on Windows | Stop debugging and close the running application before rebuilding. |
 | Stale flash_version.h include | Update the repository and reconfigure. Version constants now live directly in flash.h. |
 | format, format-check or docs target unavailable | Install clang-format or Doxygen and run cmake --preset default again. |
 
-For a clean configuration with CMake 3.24 or newer:
+For a clean configuration:
 
 ```shell
 cmake --preset default --fresh
@@ -330,8 +338,9 @@ cmake --build --preset debug
 ctest --preset debug
 ```
 
-When changing toolchains or if the build cache is still inconsistent,
-remove only the generated native build directory and configure again.
+When upgrading an existing Windows checkout from the old Ninja native
+preset, or when changing toolchains/generators, remove the generated
+native build directory once and configure again.
 Back up any manually stored flash images or other files in that directory
 before removing it.
 
@@ -382,8 +391,8 @@ executables and DLLs. The MinGW C++ runtime DLLs may also be needed on the
 target machine. Cross builds do not run target tests by default. Run them on
 the target OS or configure an appropriate emulator and enable testing.
 
-On Windows, the same cross configure and build commands work with a
-compatible externally installed cross toolchain. Set the environment
+On Windows, the same cross configure and build commands work with Ninja
+installed and a compatible externally installed cross toolchain. Set the environment
 variable to its absolute CMake toolchain path in PowerShell, for example:
 
     $env:SECUREFLASH_TOOLCHAIN_FILE = (Resolve-Path 'path/to/toolchain.cmake').Path

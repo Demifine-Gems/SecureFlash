@@ -2,17 +2,22 @@
   "version": "2.0.0",
   "tasks": [
     {
-      "type": "cmake",
+      "type": "process",
       "label": "CMake: configure native",
-      "command": "configure",
-      "preset": "default",
-      "problemMatcher": []
+      "command": "cmake",
+      "problemMatcher": [],
+      "args": [
+        "--preset",
+        "default"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      }
     },
     {
-      "type": "cmake",
+      "type": "process",
       "label": "CMake: build Debug",
-      "command": "build",
-      "preset": "debug",
+      "command": "cmake",
       "dependsOn": [
         "CMake: configure native"
       ],
@@ -20,18 +25,33 @@
       "group": {
         "kind": "build",
         "isDefault": true
+      },
+      "args": [
+        "--build",
+        "--preset",
+        "debug"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
       }
     },
     {
-      "type": "cmake",
+      "type": "process",
       "label": "CMake: build Release",
-      "command": "build",
-      "preset": "release",
+      "command": "cmake",
       "dependsOn": [
         "CMake: configure native"
       ],
       "problemMatcher": [],
-      "group": "build"
+      "group": "build",
+      "args": [
+        "--build",
+        "--preset",
+        "release"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      }
     }
   ]
 }
