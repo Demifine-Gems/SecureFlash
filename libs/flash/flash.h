@@ -10,7 +10,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "flash_version.h"
+/** @brief Semantic release version of the flash library. */
+#define FLASH_VERSION_STRING "1.0.0"
+/** @brief Major version of the public binary interface. */
+#define FLASH_ABI_VERSION 1u
 
 /* Export only the public C API and fix the Windows calling convention. */
 #if defined(_WIN32)

@@ -121,6 +121,8 @@ The initial shared-library release is 1.0.0 (ABI 1). On Windows the runtime
 file is flash-1.dll; on Linux it is libflash.so.1.0.0 (SONAME libflash.so.1).
 Only the public C API is exported. The version and ABI can be queried with
 flash_get_version() and flash_get_abi_version() without opening the device.
+Both version constants are maintained in libs/flash/flash.h; CMake reads them
+for the shared-library filename and ABI version. No generated header is needed.
 
 To install the release library and its public headers to a local SDK directory:
 

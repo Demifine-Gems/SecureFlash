@@ -40,7 +40,12 @@ not covered by the compatibility promise.
 - Only explicitly marked FLASH_API functions are exported.
 - flash_get_version() and flash_get_abi_version() query the loaded library,
   even before flash_open(). FLASH_VERSION_STRING and FLASH_ABI_VERSION
-  represent the headers used at compile time.
+  represent the header used at compile time.
+
+Both version constants are defined directly in flash.h. CMake reads them
+when configuring the build, checks that the ABI matches the major release
+version, and reconfigures automatically when the header changes. No
+version header is generated. The installed SDK needs only flash.h.
 
 Compatible fixes increment the patch version. Additive, backward-compatible
 API changes increment the minor version. A breaking ABI change increments
