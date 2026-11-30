@@ -309,7 +309,7 @@ non-printable ASCII bytes as dots.
 Example session (help text omitted):
 
 ```text
-Flash library: 1.0.0 (ABI 1)
+Flash library: 1.1.0 (ABI 1)
 SecureFlash > write 100 Hello World
 QUEUED: 11 bytes at 100
 SecureFlash > read 100 11
@@ -334,7 +334,13 @@ writer thread. It cannot be copied or moved. Its private destructor calls
 close() as a fallback; normal shutdown explicitly drains accepted writes,
 joins the worker and closes the image, checking the result.
 
-Each write request owns its data and returns a std::future<FlashStatus>.
+The C library defines FlashByte as unsigned char and requires eight-bit
+bytes. The C++ layer aliases FlashByte as Byte and uses ByteBuffer
+(std::vector<Byte>) for reads and writes. These byte pointers are directly
+compatible with OpenSSL; the project does not depend on OpenSSL yet.
+Reads fill a caller-owned, pre-sized buffer by reference. Writes take the
+buffer by value (copy or move), so the queued request owns the data, and
+return a std::future<FlashStatus>.
 The worker processes a FIFO queue. Separate mutexes protect the queue and
 logical session status (m_queue_mutex), the C device (m_flash_mutex), and
 the shutdown sequence (m_close_mutex). Queue submission does not wait for
@@ -361,7 +367,7 @@ programming constraints.
 | File | Windows (MSVC) | Linux |
 | --- | --- | --- |
 | Example | bin/Debug/flash_demo.exe | bin/Debug/flash_demo |
-| Flash runtime library | bin/Debug/flash-1.dll | bin/Debug/libflash.so.1.0.0 |
+| Flash runtime library | bin/Debug/flash-1.dll | bin/Debug/libflash.so.1.1.0 |
 | Link-time library | lib/Debug/flash-1.lib | bin/Debug/libflash.so |
 | Tests | bin/Debug/test_flash.exe and test_flash_abi_v1.exe | bin/Debug/test_flash and test_flash_abi_v1 |
 
@@ -573,8 +579,8 @@ The ordinary build does not require either optional tool.
 
 ## Flash library and ABI
 
-The initial shared-library release is 1.0.0 (ABI 1). On Windows the runtime
-file is flash-1.dll; on Linux it is libflash.so.1.0.0 (SONAME libflash.so.1).
+The shared library is now 1.1.0 (ABI 1). On Windows the runtime
+file is flash-1.dll; on Linux it is libflash.so.1.1.0 (SONAME libflash.so.1).
 Only the public C API is exported. The version and ABI can be queried with
 flash_get_version() and flash_get_abi_version() without opening the device.
 Both version constants are maintained in libs/flash/flash.h; CMake reads them

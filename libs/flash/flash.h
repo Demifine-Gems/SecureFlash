@@ -7,11 +7,16 @@
 #ifndef SECUREFLASH_FLASH_H
 #define SECUREFLASH_FLASH_H
 
+#include <limits.h>
 #include <stddef.h>
 #include <stdint.h>
 
+#if CHAR_BIT != 8
+#error "SecureFlash requires eight-bit bytes"
+#endif
+
 /** @brief Semantic release version of the flash library. */
-#define FLASH_VERSION_STRING "1.0.0"
+#define FLASH_VERSION_STRING "1.1.0"
 /** @brief Major version of the public binary interface. */
 #define FLASH_ABI_VERSION 1u
 
@@ -42,6 +47,9 @@ extern "C"
 #define FLASH_SECTOR_SIZE 4096u
 /** @brief Number of erase sectors. */
 #define FLASH_SECTOR_COUNT (FLASH_CAPACITY / FLASH_SECTOR_SIZE)
+
+/** @brief Eight-bit binary data, directly compatible with OpenSSL buffers. */
+typedef unsigned char FlashByte;
 
 /** @brief Fixed-width signed status type used by the public ABI. */
 typedef int32_t FlashStatus;
@@ -102,7 +110,7 @@ FLASH_API FlashStatus FLASH_CALL flash_close(void);
  * @note A null buffer is allowed only for a zero-length operation.
  * @warning On an I/O error, the buffer may be partially modified.
  */
-FLASH_API FlashStatus FLASH_CALL flash_read(size_t address, uint8_t *buffer, size_t size);
+FLASH_API FlashStatus FLASH_CALL flash_read(size_t address, FlashByte *buffer, size_t size);
 
 /**
  * @brief Write or overwrite bytes in the flash image.
@@ -115,7 +123,7 @@ FLASH_API FlashStatus FLASH_CALL flash_read(size_t address, uint8_t *buffer, siz
  * @note A null buffer is allowed only for a zero-length operation.
  * @warning An I/O error can leave the image partially modified.
  */
-FLASH_API FlashStatus FLASH_CALL flash_write(size_t address, const uint8_t *buffer, size_t size);
+FLASH_API FlashStatus FLASH_CALL flash_write(size_t address, const FlashByte *buffer, size_t size);
 
 /**
  * @brief Restore one sector to its erased value (0xFF).

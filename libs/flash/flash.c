@@ -8,6 +8,10 @@
 #include <stdio.h>
 #include <string.h>
 
+/* ABI v1 originally used uint8_t pointers. Require the exact same type. */
+_Static_assert(_Generic((FlashByte *)0, uint8_t *: 1, default: 0),
+               "FlashByte must preserve ABI v1");
+
 /* Private backing file for the single simulated flash device. */
 #define FLASH_FILENAME "flash.bin"
 static FILE *flash_file = NULL;
@@ -26,7 +30,7 @@ static FlashStatus seek_to(FILE *file, size_t address)
 
 static FlashStatus erase_range(FILE *file, size_t address, size_t size)
 {
-    uint8_t erased[FLASH_SECTOR_SIZE];
+    FlashByte erased[FLASH_SECTOR_SIZE];
     memset(erased, 0xFF, sizeof(erased));
     if (seek_to(file, address) != FLASH_OK)
     {
@@ -109,7 +113,7 @@ FlashStatus FLASH_CALL flash_close(void)
     return result == 0 ? FLASH_OK : FLASH_IO_ERROR;
 }
 
-FlashStatus FLASH_CALL flash_read(size_t address, uint8_t *buffer, size_t size)
+FlashStatus FLASH_CALL flash_read(size_t address, FlashByte *buffer, size_t size)
 {
     if (flash_file == NULL)
     {
@@ -134,7 +138,7 @@ FlashStatus FLASH_CALL flash_read(size_t address, uint8_t *buffer, size_t size)
     return fread(buffer, 1, size, flash_file) == size ? FLASH_OK : FLASH_IO_ERROR;
 }
 
-FlashStatus FLASH_CALL flash_write(size_t address, const uint8_t *buffer, size_t size)
+FlashStatus FLASH_CALL flash_write(size_t address, const FlashByte *buffer, size_t size)
 {
     if (flash_file == NULL)
     {

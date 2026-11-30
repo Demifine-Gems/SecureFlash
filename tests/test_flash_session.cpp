@@ -10,7 +10,11 @@
 #include <iostream>
 #include <system_error>
 #include <thread>
+#include <type_traits>
+#include <utility>
 #include <vector>
+
+static_assert(std::is_same_v<Byte, unsigned char>);
 
 int main()
 {
@@ -36,9 +40,9 @@ int main()
         {
             auto &session = FlashSession::instance();
             instances[i] = &session;
-            const auto value = static_cast<std::uint8_t>(i + 1);
+            const auto value = static_cast<Byte>(i + 1);
             auto result = session.write_async(i, {value});
-            std::array<std::uint8_t, 1> actual{};
+            ByteBuffer actual(1);
             passed[i] = session.status() == FLASH_OK && result.get() == FLASH_OK &&
                         session.read(i, actual) == FLASH_OK && actual[0] == value;
         });
@@ -58,13 +62,32 @@ int main()
     {
         return 1;
     }
+    // A copied buffer belongs to the request even if the caller changes its own copy.
+    ByteBuffer original{0xAA, 0xBB, 0x00, 0xFF};
+    auto copied = session.write_async(200, original);
+    original[0] = 0;
+    ByteBuffer readback(4);
+    if (copied.get() != FLASH_OK || session.read(200, readback) != FLASH_OK ||
+        readback != ByteBuffer{0xAA, 0xBB, 0x00, 0xFF})
+    {
+        return 1;
+    }
+
+    ByteBuffer empty;
+    if (session.read(FLASH_CAPACITY, empty) != FLASH_OK ||
+        session.write_async(FLASH_CAPACITY, empty).get() != FLASH_OK)
+    {
+        return 1;
+    }
+
     auto first = session.write_async(100, {0xAA});
-    auto second = session.write_async(100, {0x55});
+    ByteBuffer replacement{0x55};
+    auto second = session.write_async(100, std::move(replacement));
     if (first.get() != FLASH_OK || second.get() != FLASH_OK)
     {
         return 1;
     }
-    std::array<std::uint8_t, 1> actual{};
+    ByteBuffer actual(1);
     if (session.read(100, actual) != FLASH_OK || actual[0] != 0x55 ||
         session.erase_sector(0) != FLASH_OK ||
         session.read(100, actual) != FLASH_OK || actual[0] != 0xFF)
@@ -76,7 +99,7 @@ int main()
     std::vector<std::future<FlashStatus>> pending;
     for (std::size_t i = 0; i < 128; ++i)
     {
-        pending.push_back(session.write_async(100, {static_cast<std::uint8_t>(i)}));
+        pending.push_back(session.write_async(100, {static_cast<Byte>(i)}));
     }
     std::array<FlashStatus, 2> closed{};
     {

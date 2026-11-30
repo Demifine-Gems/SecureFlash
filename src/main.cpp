@@ -6,7 +6,6 @@
 
 #include <charconv>
 #include <cstddef>
-#include <cstdint>
 #include <future>
 #include <iomanip>
 #include <iostream>
@@ -14,6 +13,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 namespace
@@ -101,9 +101,8 @@ void write_command(FlashSession &session, std::istringstream &args,
     }
 
     // Copy the text into an owned buffer before handing it to the worker.
-    const auto *bytes = reinterpret_cast<const std::uint8_t *>(text.data());
-    pending.push_back({address, text.size(),
-                       session.write_async(address, {bytes, bytes + text.size()})});
+    ByteBuffer buffer(text.begin(), text.end());
+    pending.push_back({address, text.size(), session.write_async(address, std::move(buffer))});
     std::cout << "QUEUED: " << text.size() << " bytes at " << address << '\n';
 }
 
@@ -145,7 +144,7 @@ void read_command(FlashSession &session, std::istringstream &args)
         return;
     }
 
-    std::vector<std::uint8_t> bytes(size);
+    ByteBuffer bytes(size);
     const auto status = session.read(address, bytes);
     if (status != FLASH_OK)
     {

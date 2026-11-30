@@ -9,13 +9,17 @@
 
 #include <condition_variable>
 #include <cstddef>
-#include <cstdint>
 #include <future>
 #include <mutex>
 #include <queue>
-#include <span>
 #include <thread>
 #include <vector>
+
+/** @brief Shared byte type for the C flash API and cryptographic buffers. */
+using Byte = FlashByte;
+
+/** @brief Contiguous, owning buffer of bytes used by the C++ flash API. */
+using ByteBuffer = std::vector<Byte>;
 
 /**
  * @brief Owns one flash device and a dedicated FIFO writer thread.
@@ -38,15 +42,18 @@ public:
     /**
      * @brief Submit an owned buffer for writing on the worker thread.
      * @return Future containing the actual flash operation result.
-     * @note Accepted requests are processed in FIFO order.
+     * @note Passing an lvalue copies the buffer; passing an rvalue transfers ownership.
+     *       Accepted requests are processed in FIFO order.
      */
-    std::future<FlashStatus> write_async(std::size_t address, std::vector<std::uint8_t> data);
+    std::future<FlashStatus> write_async(std::size_t address, ByteBuffer data);
 
     /**
      * @brief Read synchronously into a caller-owned buffer.
+     * @param[in,out] buffer Pre-sized destination; its size is the number of bytes to read.
+     * @warning The caller must not access the buffer concurrently during the read.
      * @note Wait for the relevant write future before reading newly submitted data.
      */
-    FlashStatus read(std::size_t address, std::span<std::uint8_t> buffer);
+    FlashStatus read(std::size_t address, ByteBuffer &buffer);
 
     /** @brief Erase a sector synchronously; wait for relevant writes first. */
     FlashStatus erase_sector(std::size_t sector);
@@ -58,7 +65,7 @@ private:
     struct WriteRequest
     {
         std::size_t address;
-        std::vector<std::uint8_t> data;
+        ByteBuffer data;
         std::promise<FlashStatus> completion;
     };
 

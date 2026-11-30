@@ -25,8 +25,8 @@ int main(int argc, char **argv)
     FILE *file = NULL;
     int result = 0;
     const char *path = "flash.bin";
-    uint8_t data[] = {0xAA, 0x55, 0x00, 0xF0};
-    uint8_t actual[sizeof data] = {0};
+    FlashByte data[] = {0xAA, 0x55, 0x00, 0xF0};
+    FlashByte actual[sizeof data] = {0};
     if (argc != 2)
     {
         return 1;
@@ -119,9 +119,9 @@ int main(int argc, char **argv)
     }
     else if (strcmp(argv[1], "overwrite") == 0)
     {
-        const uint8_t initial[] = {0xAA, 0x00, 0x55, 0xBB};
-        const uint8_t replacement[] = {0xFF, 0xCC};
-        const uint8_t expected[] = {0xAA, 0xFF, 0xCC, 0xBB};
+        const FlashByte initial[] = {0xAA, 0x00, 0x55, 0xBB};
+        const FlashByte replacement[] = {0xFF, 0xCC};
+        const FlashByte expected[] = {0xAA, 0xFF, 0xCC, 0xBB};
 
         CHECK(flash_write(100, initial, sizeof initial) == FLASH_OK);
         CHECK(flash_write(101, replacement, sizeof replacement) == FLASH_OK);
@@ -135,9 +135,9 @@ int main(int argc, char **argv)
     }
     else if (strcmp(argv[1], "cross_sector_overwrite") == 0)
     {
-        uint8_t initial[FLASH_SECTOR_SIZE + 4];
-        uint8_t replacement[FLASH_SECTOR_SIZE + 2];
-        uint8_t readback[sizeof initial];
+        FlashByte initial[FLASH_SECTOR_SIZE + 4];
+        FlashByte replacement[FLASH_SECTOR_SIZE + 2];
+        FlashByte readback[sizeof initial];
         const size_t address = FLASH_SECTOR_SIZE - 2;
 
         memset(initial, 0x00, sizeof initial);

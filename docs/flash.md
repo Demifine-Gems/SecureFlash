@@ -17,6 +17,9 @@ flash_read reads bytes, flash_write writes or overwrites bytes, flash_erase_sect
 erases a sector, and flash_close() closes the image without erasing it.
 The application does not pass a filename or device handle.
 All device operations return a FlashStatus, including open and close.
+Read and write use FlashByte, a typedef for unsigned char. The header
+requires CHAR_BIT == 8, and the implementation checks that FlashByte
+is the same type as the original uint8_t on the build target.
 Opening twice returns FLASH_ALREADY_OPEN; reading, writing, erasing or
 closing before opening returns FLASH_NOT_OPEN.
 flash_status_string converts status values into human-readable diagnostics.
@@ -34,7 +37,8 @@ version. ABI v1 begins at version 1.0.0; earlier static prototypes are
 not covered by the compatibility promise.
 
 - Windows: flash-1.dll with an import library (flash-1.lib for MSVC).
-- Linux: libflash.so.1.0.0 with SONAME libflash.so.1.
+- Linux: libflash.so.1.1.0 with SONAME libflash.so.1.
+- Release 1.1.0 adds the FlashByte alias without changing ABI v1.
 - Public functions use C linkage and an explicit Windows calling convention.
 - FlashStatus is a signed 32-bit integer; its numeric codes are fixed.
 - Only explicitly marked FLASH_API functions are exported.
@@ -73,8 +77,13 @@ all API calls, including open and close. Simultaneous access to the same
 image from different processes is not supported. The C++ FlashSession
 singleton in src/FlashSession.h and src/FlashSession.cpp serializes all
 stateful calls within one process and performs writes on a dedicated FIFO
-worker thread. The queue owns every pending buffer, and futures report the
-actual result of each write. Callers must wait for relevant write futures
+worker thread. Both C++ read and write operations use ByteBuffer, an
+alias for std::vector<Byte>, with Byte defined as FlashByte. The type
+matches OpenSSL's unsigned char buffers directly, without pointer casts.
+Reads receive a pre-sized buffer by reference; callers must not access
+that buffer concurrently during the read. Writes take the buffer by value,
+allowing a copy or transfer of ownership via std::move. The queue owns
+all pending buffers, and futures report the actual result of each write. Callers must wait for relevant write futures
 to guarantee read-after-write order. The console does this before reads
 and erases.
 

@@ -20,7 +20,7 @@ AUTOSAR compliance.
 - Macros and enumerated constants: UPPER_SNAKE_CASE.
 - Four spaces, no tabs; 100-column limit; Allman braces.
 - Use braces for every if, else, for and while body.
-- Place pointer/reference symbols next to the declarator (uint8_t *buffer).
+- Place pointer/reference symbols next to the declarator (FlashByte *buffer).
 - Keep comments and identifiers in English.
 - Use RAII for C++ resources, const correctness, and explicit error handling.
 
@@ -44,7 +44,7 @@ Use the same block-comment syntax in C and C++:
      * @return Status of the operation.
      * @warning The caller must serialize access to the device.
      */
-    FlashStatus flash_read(size_t address, uint8_t *buffer, size_t size);
+    FlashStatus flash_read(size_t address, FlashByte *buffer, size_t size);
 
 Use @retval for meaningful return codes, @pre for preconditions,
 @note for caveats and ownership, @warning for important limitations,

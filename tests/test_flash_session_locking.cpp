@@ -36,12 +36,12 @@ FlashStatus FLASH_CALL flash_close(void)
     return FLASH_OK;
 }
 
-FlashStatus FLASH_CALL flash_read(size_t, uint8_t *, size_t)
+FlashStatus FLASH_CALL flash_read(size_t, FlashByte *, size_t)
 {
     return FLASH_OK;
 }
 
-FlashStatus FLASH_CALL flash_write(size_t address, const uint8_t *, size_t)
+FlashStatus FLASH_CALL flash_write(size_t address, const FlashByte *, size_t)
 {
     if (address == 0)
     {

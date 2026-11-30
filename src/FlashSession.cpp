@@ -40,8 +40,7 @@ FlashStatus FlashSession::status() const
     return m_status;
 }
 
-std::future<FlashStatus> FlashSession::write_async(std::size_t address,
-                                                  std::vector<std::uint8_t> data)
+std::future<FlashStatus> FlashSession::write_async(std::size_t address, ByteBuffer data)
 {
     WriteRequest request{address, std::move(data), {}};
     auto result = request.completion.get_future();
@@ -63,7 +62,7 @@ std::future<FlashStatus> FlashSession::write_async(std::size_t address,
     return result;
 }
 
-FlashStatus FlashSession::read(std::size_t address, std::span<std::uint8_t> buffer)
+FlashStatus FlashSession::read(std::size_t address, ByteBuffer &buffer)
 {
     std::lock_guard lock(m_flash_mutex);
     // status() briefly takes the queue mutex, then releases it before I/O.
