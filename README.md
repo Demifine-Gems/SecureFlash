@@ -77,9 +77,27 @@ repository root and explicitly run the helper:
 The helper discovers an installed MSVC toolchain with vswhere and invokes
 Microsoft's Launch-VsDevShell.ps1 for x64. It sets the compiler and SDK
 environment in the current PowerShell process only, checks that CMake,
-CTest and Ninja are available, and runs cmake --preset default from the
-repository root. It does not install software, change permanent Windows
-environment variables, compile the project or run tests.
+CTest, Git and Ninja are available, installs vcpkg if needed, ensures
+OpenSSL is installed for x64-windows, and configures CMake with the vcpkg
+toolchain. The first run downloads and builds dependencies as necessary
+and requires internet access. Later runs reuse the checkout and installed
+packages without automatically upgrading them. It does not change permanent
+Windows environment variables, compile SecureFlash or run its tests.
+
+The helper reuses VCPKG_ROOT when set, an existing C:\vcpkg checkout,
+or a per-user checkout in %LOCALAPPDATA%\SecureFlash\vcpkg. If you
+already use another writable vcpkg installation, specify it explicitly:
+
+```powershell
+.\scripts\prepare-env.ps1 -VcpkgRoot 'D:\tools\vcpkg'
+```
+
+When a cached build uses a different toolchain or triplet, the helper
+renames build/native to a unique native-backup-* directory before
+configuring. Nothing in that directory is deleted. This migration occurs
+only when necessary; keep or remove the backup after checking its contents.
+The script uses vcpkg's classic mode and app-local runtime DLL deployment.
+The dependencies are not pinned to a specific vcpkg revision.
 
 To choose a specific installation, pass its root path:
 
@@ -209,8 +227,12 @@ source ./scripts/prepare-env.sh
 ```
 
 The script checks CMake, CTest, Ninja, GCC and G++, exports CC=gcc and
-CXX=g++, then runs cmake --preset default. Use source so that the exports
-remain available in your current shell. It does not compile or run tests.
+CXX=g++, reports the OpenSSL version if pkg-config can find it, and
+runs cmake --preset default. CMake verifies OpenSSL 3.0 or newer. The
+script reports which system development package to install if configuration
+fails; it does not invoke sudo or install packages automatically on Linux.
+Use source so that exports remain available in your current shell. It does
+not compile or run tests.
 GCC is normally already available on PATH, so after the first configuration
 there is no need to run the script in every new terminal unless you need
 to select GCC or refresh the build configuration. For Clang, use the
@@ -218,19 +240,13 @@ manual configuration above instead.
 
 ### 4. Configure, build and test (same build commands on both systems)
 
-Install the OpenSSL development package before configuring. On Windows,
-one option is [vcpkg](https://learn.microsoft.com/vcpkg/). With an installed
-vcpkg and VCPKG_ROOT pointing to it, run in PowerShell:
-
-    & "$env:VCPKG_ROOT/vcpkg.exe" install openssl:x64-windows
-    $env:CMAKE_TOOLCHAIN_FILE = "$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
-
-Use a fresh build/native directory when adding or changing the toolchain;
-back up any manually stored flash images first. Then run the existing
-prepare-env.ps1 helper. Alternatively configure with OPENSSL_ROOT_DIR
-pointing to a compatible OpenSSL installation. The libcrypto runtime DLL
-must be available at execution time (beside the executable or on PATH).
-Cross builds require OpenSSL compiled for the target, not the host.
+On Windows, prepare-env.ps1 handles vcpkg, OpenSSL and the CMake toolchain
+automatically. There is no separate manual dependency installation step.
+It uses [vcpkg's CMake integration](https://learn.microsoft.com/vcpkg/users/buildsystems/cmake-integration).
+On Linux, use the system packages listed above. For manual configuration
+without the helper, OPENSSL_ROOT_DIR may point to a compatible OpenSSL
+installation. Cross builds still require OpenSSL compiled for the target,
+not the host.
 
 
 Run these commands from the repository root, either in VS Code's
