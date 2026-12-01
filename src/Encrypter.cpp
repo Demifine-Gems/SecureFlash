@@ -79,7 +79,7 @@ Encrypter::Encrypter(std::string_view key_hex)
     if (key_hex.size() != KEY_SIZE * 2 ||
         !std::all_of(key_hex.begin(), key_hex.end(), [](char c) { return hex_digit(c) >= 0; }))
     {
-        throw std::invalid_argument("SECUREFLASH_KEY must contain 64 hexadecimal characters");
+        throw std::invalid_argument("Encryption key must contain 64 hexadecimal characters");
     }
     for (std::size_t i = 0; i < KEY_SIZE; ++i)
     {

@@ -342,21 +342,15 @@ hexadecimal. Text is stored without a terminating null byte. Whitespace
 separating the address from the text is skipped. Read displays decrypted
 bytes as hex and printable ASCII. Raw commands are diagnostic only.
 
-Before running encrypted commands, supply a random 256-bit key as exactly
-64 hexadecimal characters through SECUREFLASH_KEY. For example, with the
-OpenSSL CLI available:
-
-    # Bash (generate once for a new demonstration)
-    export SECUREFLASH_KEY="$(openssl rand -hex 32)"
-
-    # PowerShell (generate once for a new demonstration)
-    $env:SECUREFLASH_KEY = (openssl rand -hex 32).Trim()
-
-Keep the same key securely outside the flash image for later runs. Do not
-regenerate it when reading existing records. No default key is embedded.
-An invalid key prevents startup; without a key only raw operations work.
-Environment variables and raw commands are for this educational demo,
-not production key management.
+The console uses a fixed public 256-bit demonstration key (DEMO_KEY in
+src/main.cpp). No environment variable or startup argument is needed,
+including when launching from VS Code. This deliberately simplifies the
+educational demo: anyone with the source or executable can obtain the key.
+Never use this key or hardcode actual secrets in a production application.
+Records written previously using a different key cannot be decrypted
+with the built-in key. Existing flash images are not automatically erased
+or migrated. Encrypter itself still accepts arbitrary valid keys, and its
+unit tests verify rejection of records encrypted with a different key.
 
 Example session (help text omitted):
 
@@ -475,17 +469,22 @@ debug profile:
 
 Open Run and Debug (Ctrl+Shift+D) and select the profile for your platform:
 
-- **SecureFlash: Debug (Windows / MSVC)**
+- **SecureFlash: Debug (Windows / MSVC, prebuilt)** (recommended on Windows)
+- **SecureFlash: Debug (Windows / MSVC, build first)** (requires VS Code
+  started from a prepared MSVC shell)
 - **SecureFlash: Debug (Linux / GDB)**
 
-Open src/main.cpp, src/FlashSession.cpp or flash.c, set a breakpoint with F9 and press F5.
-The pre-launch task configures and builds the Debug executable. You can
-step into the shared C library as well as the C++ application.
+On Windows, run prepare-env.ps1 and cmake --build --preset debug from
+the same terminal. Select the prebuilt profile, open src/main.cpp,
+src/Encrypter.cpp, src/FlashSession.cpp or flash.c, set a breakpoint
+with F9 and press F5. Enter commands in the integrated terminal, not the
+Debug Console. Rebuild Debug manually after source changes. The prebuilt
+profile does not run CMake or require a compiler environment in VS Code.
 
-If MSVC was initialized only inside an integrated PowerShell terminal,
-build Debug manually in that terminal and choose
-**SecureFlash: Debug (Windows / MSVC, prebuilt)**. This profile starts
-the existing executable without running a separate build task.
+The build-first Windows profile and Linux profile run a pre-launch
+build task. All profiles use the built-in demonstration key; no debugger
+environment variables are required. You can step into the shared C library
+as well as the C++ application.
 
 | Shortcut | Action |
 | --- | --- |

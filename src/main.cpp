@@ -7,12 +7,10 @@
 
 #include <charconv>
 #include <cstddef>
-#include <cstdlib>
 #include <exception>
 #include <future>
 #include <iomanip>
 #include <iostream>
-#include <memory>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -22,6 +20,10 @@
 
 namespace
 {
+// Public demonstration key only. Never embed real encryption keys in source code.
+constexpr std::string_view DEMO_KEY =
+    "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
 /** @brief Track a submitted write until its worker result is available. */
 struct PendingWrite
 {
@@ -88,10 +90,10 @@ void print_help()
               << "  help                    Show commands\n"
               << "  exit                    Drain writes, close the flash image and exit\n"
               << "Addresses and sizes: decimal or 0x-prefixed hexadecimal.\n"
-              << "Encrypted operations require SECUREFLASH_KEY (64 hex characters).\n";
+              << "Encrypted operations use a public built-in demonstration key.\n";
 }
 
-void write_command(FlashSession &session, const Encrypter *encrypter, bool raw,
+void write_command(FlashSession &session, const Encrypter &encrypter, bool raw,
                    std::istringstream &args, std::vector<PendingWrite> &pending)
 {
     std::size_t address = 0;
@@ -107,11 +109,6 @@ void write_command(FlashSession &session, const Encrypter *encrypter, bool raw,
         return;
     }
 
-    if (!raw && encrypter == nullptr)
-    {
-        std::cout << "ERROR: SECUREFLASH_KEY is required for encrypted operations\n";
-        return;
-    }
     const auto stored_size = raw ? text.size() : Encrypter::record_size(text.size());
     if (!valid_range(address, stored_size))
     {
@@ -124,7 +121,7 @@ void write_command(FlashSession &session, const Encrypter *encrypter, bool raw,
     {
         try
         {
-            buffer = encrypter->encrypt(buffer);
+            buffer = encrypter.encrypt(buffer);
         }
         catch (const std::exception &error)
         {
@@ -158,7 +155,7 @@ bool flush_writes(std::vector<PendingWrite> &pending)
     return success;
 }
 
-void read_command(FlashSession &session, const Encrypter *encrypter, bool raw,
+void read_command(FlashSession &session, const Encrypter &encrypter, bool raw,
                   std::istringstream &args)
 {
     std::size_t address = 0;
@@ -176,11 +173,6 @@ void read_command(FlashSession &session, const Encrypter *encrypter, bool raw,
         return;
     }
 
-    if (!raw && encrypter == nullptr)
-    {
-        std::cout << "ERROR: SECUREFLASH_KEY is required for encrypted operations\n";
-        return;
-    }
     const auto stored_size = raw ? size : Encrypter::record_size(size);
     if (!valid_range(address, stored_size))
     {
@@ -201,7 +193,7 @@ void read_command(FlashSession &session, const Encrypter *encrypter, bool raw,
     {
         try
         {
-            bytes = encrypter->decrypt(bytes);
+            bytes = encrypter.decrypt(bytes);
         }
         catch (const std::exception &error)
         {
@@ -241,7 +233,7 @@ void erase_command(FlashSession &session, std::istringstream &args)
 }
 
 /** @brief Process console commands; write operations run on the dedicated worker. */
-int run_console(FlashSession &session, const Encrypter *encrypter)
+int run_console(FlashSession &session, const Encrypter &encrypter)
 {
     std::vector<PendingWrite> pending;
     bool success = true;
@@ -319,20 +311,7 @@ int main()
     }
     print_version();
 
-    // A missing key leaves only the explicit raw diagnostic commands available.
-    std::unique_ptr<Encrypter> encrypter;
-    if (const char *key = std::getenv("SECUREFLASH_KEY"); key != nullptr)
-    {
-        try
-        {
-            encrypter = std::make_unique<Encrypter>(key);
-        }
-        catch (const std::exception &error)
-        {
-            std::cerr << "ERROR: " << error.what() << '\n';
-            return 1;
-        }
-    }
+    const Encrypter encrypter(DEMO_KEY);
 
     auto &session = FlashSession::instance();
     if (session.status() != FLASH_OK)
@@ -341,7 +320,7 @@ int main()
         return 1;
     }
 
-    const int result = run_console(session, encrypter.get());
+    const int result = run_console(session, encrypter);
     const auto status = session.close();
     if (status != FLASH_OK)
     {

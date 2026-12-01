@@ -6,8 +6,8 @@ if(NOT EXISTS "${WORK_DIR}/.secureflash-test-directory")
     message(FATAL_ERROR "Refusing to modify an unmarked test directory")
 endif()
 file(REMOVE "${WORK_DIR}/flash.bin")
-# Public deterministic test key; never use this key for actual data.
-set(ENV{SECUREFLASH_KEY} "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f")
+# The console uses a public built-in demo key, without environment setup.
+unset(ENV{SECUREFLASH_KEY})
 
 function(run_console commands)
     file(WRITE "${WORK_DIR}/commands.txt" "${commands}")
@@ -64,11 +64,11 @@ run_console("raw-read 100 11\nraw-read 300 7\nread 4096 11\nread 8192 6\nread 40
     "HEX: FF FF"
     "TEXT: ..")
 
-# A valid record must not decrypt under a different key.
-set(ENV{SECUREFLASH_KEY} "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff")
-run_console("read 8192 6\nexit\n" "ERROR: AES-GCM authentication failed")
-
+# External key variables must not override the built-in demonstration key.
+set(ENV{SECUREFLASH_KEY} "ignored")
+run_console("read 8192 6\nwrite 12288 test\nread 12288 4\nexit\n"
+    "TEXT: secret"
+    "TEXT: test")
 unset(ENV{SECUREFLASH_KEY})
-run_console("read 8192 6\nwrite 12288 secret\nexit\n"
-    "ERROR: SECUREFLASH_KEY is required for encrypted operations")
+# Wrong-key rejection remains covered by the dedicated Encrypter unit test.
 file(REMOVE "${WORK_DIR}/commands.txt" "${WORK_DIR}/flash.bin")

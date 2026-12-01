@@ -26,9 +26,10 @@ unless the header, hash and GCM authentication all succeed.
 
 ## Write and read flow
 
-The console obtains a 32-byte key from SECUREFLASH_KEY (64 hex digits).
-Each encryption uses a fresh random nonce; no fixed IV or embedded key
-is used. Encrypter builds the record before calling FlashSession::write_async.
+The console uses a fixed public 32-byte demonstration key (DEMO_KEY in
+src/main.cpp). No environment setup is required. Each encryption still
+uses a fresh random nonce, never a fixed IV. Encrypter accepts a key
+from its caller and builds the record before calling FlashSession::write_async.
 The queue owns that buffer until the worker has written it. Encryption
 runs on the caller thread; flash writes remain asynchronous. Reads wait
 for pending console writes, obtain the complete record in a single flash
@@ -41,9 +42,12 @@ bypass the crypto layer for diagnostics and corruption demonstrations.
 
 ## Scope and limitations
 
-A key is required to decrypt previously stored records. Keep it outside
-the flash image, do not commit it, and do not regenerate it between reads.
-The constructor checks the key length and hex syntax; the destructor
+A matching key is required to decrypt previously stored records. The
+built-in demonstration key is public, so it provides no secrecy against
+anyone who can inspect the application. Do not hardcode real keys. A
+production application must manage its keys securely outside its source
+and flash image. Old records encrypted with a different key cannot be
+read with the demo key. The constructor checks the key length and hex syntax; the destructor
 cleanses its own key array. The demo does not securely erase every other
 plaintext or key copy in the process. OpenSSL contexts are owned by
 unique_ptr with the matching OpenSSL free function.
