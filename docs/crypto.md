@@ -32,9 +32,11 @@ uses a fresh random nonce, never a fixed IV. Encrypter accepts a key
 from its caller and builds the record before calling FlashSession::write_async.
 The queue owns that buffer until the worker has written it. Encryption
 runs on the caller thread; flash writes remain asynchronous. The writer
-notifies the console through a completion callback after each write. Reads wait
-for pending console writes, obtain the complete record in a single flash
-read, then decrypt it with Encrypter. The caller supplies N and the
+notifies the console through a completion callback after each write. Reads
+obtain the currently stored complete record in a single synchronized flash
+read, then decrypt it with Encrypter. They do not wait for queued writes;
+use explicit flush before reading a newly submitted record when ordering
+matters. The caller supplies N and the
 starting address, so allocation is bounded by the flash capacity.
 
 The C API, ABI 1, flash mutexes and raw image format remain unchanged.

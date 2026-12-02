@@ -12,12 +12,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
-#include <future>
 #include <mutex>
 #include <queue>
 #include <string>
 #include <thread>
-#include <vector>
 
 /**
  * @brief Owns one flash device and a dedicated FIFO writer thread.
@@ -47,27 +45,33 @@ class FlashSession
     using WriteCallback = std::function<void(FlashStatus)>;
 
     /**
-     * @brief Submit an owned buffer for writing on the worker thread.
-     * @return Future containing the flash status, or a callback exception.
-     * @note Accepted requests are processed in FIFO order. Their optional callback
-     *       runs on the writer after I/O, outside the queue and device locks.
-     *       Rejected submissions invoke the callback on the submitting thread.
-     *       The future becomes ready after the callback returns (or throws).
-     * @warning Callbacks must not wait for queued writes or call close(). Captured
-     *          objects must remain alive until completion.
+     * @brief Queue an owned buffer without waiting for the write.
+     * @note Accepted writes are FIFO; their optional callback runs once on the
+     *       writer after I/O, outside both resource mutexes. Rejected requests
+     *       notify the submitting thread synchronously, also outside the locks.
+     * @warning Callbacks must not wait for queued writes or call flush()/close().
+     *          Keep callbacks short and captured objects alive until completion.
      */
-    std::future<FlashStatus> write_async(std::size_t address, ByteBuffer data,
-                                         WriteCallback callback = {});
+    void write_async(std::size_t address, ByteBuffer data, WriteCallback callback = {});
+
+    /**
+     * @brief Explicitly wait until the queue is empty and the writer is idle.
+     * @return True if no write or notification has failed during this session.
+     * @warning Do not call from a writer callback. Reads and erases do not
+     *          implicitly flush the write queue.
+     */
+    bool flush();
 
     /**
      * @brief Read synchronously into a caller-owned buffer.
      * @param[in,out] buffer Pre-sized destination; its size is the number of bytes to read.
      * @warning The caller must not access the buffer concurrently during the read.
-     * @note Wait for the relevant write future before reading newly submitted data.
+     * @note Reads compete for the device mutex and may precede queued writes.
+     *       Call flush() first only when read-after-write ordering is required.
      */
     FlashStatus read(std::size_t address, ByteBuffer &buffer);
 
-    /** @brief Erase a sector synchronously; wait for relevant writes first. */
+    /** @brief Erase synchronously; queued writes may execute afterwards. */
     FlashStatus erase_sector(std::size_t sector);
 
     /** @brief Reject new operations, drain accepted writes, join and close the device. */
@@ -78,10 +82,9 @@ class FlashSession
     {
         std::size_t address;
         ByteBuffer data;
-        std::promise<FlashStatus> completion;
         WriteCallback callback;
 
-        void finish(FlashStatus result);
+        bool notify(FlashStatus result) const noexcept;
     };
 
     FlashSession();
@@ -99,7 +102,11 @@ class FlashSession
     // Serialize the entire shutdown sequence, including joining the worker.
     std::mutex m_close_mutex;
     std::condition_variable m_cv;
+    std::condition_variable m_idle_cv;
     std::queue<WriteRequest> m_queue;
+    // Protected by m_queue_mutex, including during callback execution.
+    bool m_write_in_progress = false;
+    bool m_write_failed = false;
     FlashStatus m_status;
     std::jthread m_worker;
 };

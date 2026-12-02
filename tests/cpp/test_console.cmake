@@ -37,9 +37,10 @@ function(run_console commands)
     endforeach()
 endfunction()
 
-run_console("raw-write 100 Hello World\nraw-read 100 11\nraw-write 0x65 a\nflush\nraw-read 100 11\nwrite 1048575 xx\nread -1 4\nread 100 0\nread 100 4 extra\nerase 256\nwrite 100\nunknown\nversion\nraw-write 300 pending\nwrite 4096 Hello World\nread 4096 11\nraw-read 4096 4\nwrite 8192 secret\nexit\n"
+run_console("raw-write 100 Hello World\nflush\nraw-read 100 11\nraw-write 0x65 a\nflush\nraw-read 100 11\nwrite 1048575 xx\nread -1 4\nread 100 0\nread 100 4 extra\nerase 256\nwrite 100\nunknown\nversion\nraw-write 300 pending\nwrite 4096 Hello World\nflush\nread 4096 11\nraw-read 4096 4\nwrite 8192 secret\nexit\n"
     "Flash library: "
     "SUBMITTING: 11 bytes at 100"
+    "OK: writes flushed"
     "OK: wrote 11 bytes at 100"
     "OK: wrote 7 bytes at 300"
     "OK: wrote 79 bytes at 4096"
@@ -62,7 +63,7 @@ if(NOT plaintext_position EQUAL -1)
 endif()
 
 # A second process must recover the same data with the same key.
-run_console("raw-read 100 11\nraw-read 300 7\nread 4096 11\nread 8192 6\nread 4096 10\nraw-write 4096 X\nread 4096 11\nerase 0\nraw-read 100 2\n"
+run_console("raw-read 100 11\nraw-read 300 7\nread 4096 11\nread 8192 6\nread 4096 10\nraw-write 4096 X\nflush\nread 4096 11\nerase 0\nraw-read 100 2\n"
     "TEXT: Hallo World"
     "TEXT: pending"
     "TEXT: Hello World"
@@ -74,7 +75,7 @@ run_console("raw-read 100 11\nraw-read 300 7\nread 4096 11\nread 8192 6\nread 40
 
 # External key variables must not override the built-in demonstration key.
 set(ENV{SECUREFLASH_KEY} "ignored")
-run_console("read 8192 6\nwrite 12288 test\nread 12288 4\nexit\n"
+run_console("read 8192 6\nwrite 12288 test\nflush\nread 12288 4\nexit\n"
     "TEXT: secret"
     "TEXT: test"
     "OK: wrote 72 bytes at 12288")

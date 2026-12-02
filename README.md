@@ -376,8 +376,8 @@ A missing or incompatible module produces a startup error.
 | --- | --- |
 | `write <address> <text>` | Encrypt and queue a complete record at a byte address |
 | `raw-write <address> <text>` | Write unencrypted bytes for diagnostics |
-| `flush` | Wait for pending writes and their completion callbacks |
-| `read <address> <size>` | Verify and decrypt a record; size is the original plaintext length |
+| `flush` | Explicitly wait for queued writes and callbacks |
+| `read <address> <size>` | Read and decrypt current stored bytes; size is the original plaintext length |
 | `raw-read <address> <size>` | Inspect the stored bytes without decryption |
 | `erase <sector>` | Restore a 4 KiB sector to 0xFF (destructive) |
 | `version` | Query the loaded library release and ABI |
@@ -405,8 +405,10 @@ Example session (help text omitted):
 Flash library: 1.1.0 (ABI 1)
 SecureFlash > write 100 Hello World
 SUBMITTING: 79 bytes at 100
-SecureFlash > OK: wrote 79 bytes at 100
-read 100 11
+SecureFlash > flush
+OK: wrote 79 bytes at 100
+OK: writes flushed
+SecureFlash > read 100 11
 HEX: 48 65 6C 6C 6F 20 57 6F 72 6C 64
 TEXT: Hello World
 SecureFlash > raw-read 100 4
@@ -438,10 +440,11 @@ bytes. The C++ layer aliases FlashByte as Byte and uses ByteBuffer
 (std::vector<Byte>) for reads and writes. These byte pointers are directly
 compatible with OpenSSL. The common aliases live in src/ByteBuffer.h.
 Reads fill a caller-owned, pre-sized buffer by reference. Writes take the
-buffer by value (copy or move), so the queued request owns the data, and
-return a std::future<FlashStatus>. An optional WriteCallback receives the
-result as soon as the worker finishes the write. Rejected requests notify the
-caller synchronously; callback exceptions are delivered through the future.
+buffer by value (copy or move), so the queued request owns the data.
+write_async returns void and accepts an optional WriteCallback. Accepted
+writes notify the callback on the worker after I/O. Rejected requests
+notify the submitting thread synchronously. A failed write, rejected request
+or throwing callback sets a session-wide failure flag without stopping the worker.
 The worker processes a FIFO queue. Separate mutexes protect the queue and
 logical session status (m_queue_mutex), the C device (m_flash_mutex), and
 the shutdown sequence (m_close_mutex). Queue submission does not wait for
@@ -460,15 +463,22 @@ explicitly flushed before reading. Terminal input echo is not synchronized
 by osyncstream, so an asynchronous message can appear next to a prompt or
 typed command.
 
-The callback executes outside the device and queue locks, and the future
-becomes ready after it returns (or throws). Callbacks should be short,
-capture owned data or safe references, and must not wait for queued writes
-or call close(). The console keeps the futures to wait only at ordering
-barriers: read, erase, flush and exit (including EOF). These barriers
-collect status without printing completion messages twice. The wrapper's
-read method itself does not wait for queued writes; other callers must wait
-for relevant futures. All stateful C calls must go through the singleton.
-Once closed, the singleton cannot reopen the device in the same process.
+Callbacks execute outside the device and queue locks. There are no
+promises, futures or pending result vectors. Reads and erases acquire the
+same device mutex as the writer, but do not wait for queued writes. A read
+can observe old data (or an invalid encrypted record) if the relevant
+write has not run yet; an erase can be followed by an already queued write.
+The mutex guarantees mutual exclusion, not submission order or fairness.
+
+Use the explicit flush command when read-after-write ordering is needed.
+FlashSession::flush waits on a condition variable until the queue is empty
+and the worker is no longer processing an accepted write or its callback.
+It returns whether all writes and notifications have succeeded so far.
+Callbacks must not call flush or close, or wait for other queued writes.
+Normal exit calls close, drains accepted writes and joins the worker;
+the final exit status also reflects the accumulated write/callback failure
+flag. All stateful C calls must go through the singleton. Once closed,
+the singleton cannot reopen the device in the same process.
 
 The Encrypter class uses the EVP API and RAII-owned OpenSSL contexts.
 The console encrypts before queuing a write and checks both SHA-256 and

@@ -10,7 +10,6 @@
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
-#include <string_view>
 #include <system_error>
 #include <thread>
 #include <type_traits>
@@ -18,6 +17,18 @@
 #include <vector>
 
 static_assert(std::is_same_v<Byte, unsigned char>);
+
+namespace
+{
+// Only tests that need read-after-write ordering explicitly wait.
+FlashStatus write_and_wait(FlashSession &session, std::size_t address, ByteBuffer data)
+{
+    FlashStatus result = FLASH_NOT_OPEN;
+    session.write_async(address, std::move(data), [&](FlashStatus status) { result = status; });
+    session.flush();
+    return result;
+}
+} // namespace
 
 int test_flash_session()
 {
@@ -45,9 +56,9 @@ int test_flash_session()
                 auto &session = FlashSession::instance();
                 instances[i] = &session;
                 const auto value = static_cast<Byte>(i + 1);
-                auto result = session.write_async(i, {value});
+                const auto result = write_and_wait(session, i, {value});
                 ByteBuffer actual(1);
-                passed[i] = session.status() == FLASH_OK && result.get() == FLASH_OK &&
+                passed[i] = session.status() == FLASH_OK && result == FLASH_OK &&
                             session.read(i, actual) == FLASH_OK && actual[0] == value;
             });
     }
@@ -62,48 +73,47 @@ int test_flash_session()
         }
     }
 
-    // A rejected request reports its status synchronously, outside the queue lock.
-    const auto caller = std::this_thread::get_id();
-    bool rejected_notified = false;
-    auto rejected = session.write_async(FLASH_CAPACITY, {1},
-        [&](FlashStatus status)
-        {
-            rejected_notified = status == FLASH_OUT_OF_BOUNDS &&
-                                std::this_thread::get_id() == caller &&
-                                session.status() == FLASH_OK;
-        });
-    if (!rejected_notified || rejected.get() != FLASH_OUT_OF_BOUNDS)
+    if (!session.flush())
     {
         return 1;
     }
 
-    // A throwing callback must not kill the worker or leave its future unresolved.
-    auto throwing = session.write_async(210, {0x42},
-        [](FlashStatus) { throw std::runtime_error("test callback failure"); });
-    try
+    // A throwing callback marks the session failed without killing the writer.
+    session.write_async(210, {0x42},
+                        [](FlashStatus) { throw std::runtime_error("test callback failure"); });
+    if (session.flush())
     {
-        (void)throwing.get();
         return 1;
-    }
-    catch (const std::runtime_error &error)
-    {
-        if (std::string_view(error.what()) != "test callback failure")
-        {
-            return 1;
-        }
     }
     ByteBuffer written(1);
     if (session.read(210, written) != FLASH_OK || written[0] != 0x42 ||
-        session.write_async(211, {0x43}).get() != FLASH_OK)
+        write_and_wait(session, 211, {0x43}) != FLASH_OK)
+    {
+        return 1;
+    }
+
+    // Rejections report their status synchronously, outside the queue lock.
+    const auto caller = std::this_thread::get_id();
+    bool rejected_notified = false;
+    session.write_async(FLASH_CAPACITY, {1},
+                        [&](FlashStatus status)
+                        {
+                            rejected_notified = status == FLASH_OUT_OF_BOUNDS &&
+                                                std::this_thread::get_id() == caller &&
+                                                session.status() == FLASH_OK;
+                        });
+    if (!rejected_notified)
     {
         return 1;
     }
     // A copied buffer belongs to the request even if the caller changes its own copy.
     ByteBuffer original{0xAA, 0xBB, 0x00, 0xFF};
-    auto copied = session.write_async(200, original);
+    FlashStatus copied = FLASH_NOT_OPEN;
+    session.write_async(200, original, [&](FlashStatus status) { copied = status; });
     original[0] = 0;
     ByteBuffer readback(4);
-    if (copied.get() != FLASH_OK || session.read(200, readback) != FLASH_OK ||
+    session.flush();
+    if (copied != FLASH_OK || session.read(200, readback) != FLASH_OK ||
         readback != ByteBuffer{0xAA, 0xBB, 0x00, 0xFF})
     {
         return 1;
@@ -111,15 +121,18 @@ int test_flash_session()
 
     ByteBuffer empty;
     if (session.read(FLASH_CAPACITY, empty) != FLASH_OK ||
-        session.write_async(FLASH_CAPACITY, empty).get() != FLASH_OK)
+        write_and_wait(session, FLASH_CAPACITY, empty) != FLASH_OK)
     {
         return 1;
     }
 
-    auto first = session.write_async(100, {0xAA});
+    FlashStatus first = FLASH_NOT_OPEN;
+    FlashStatus second = FLASH_NOT_OPEN;
+    session.write_async(100, {0xAA}, [&](FlashStatus status) { first = status; });
     ByteBuffer replacement{0x55};
-    auto second = session.write_async(100, std::move(replacement));
-    if (first.get() != FLASH_OK || second.get() != FLASH_OK)
+    session.write_async(100, std::move(replacement), [&](FlashStatus status) { second = status; });
+    session.flush();
+    if (first != FLASH_OK || second != FLASH_OK)
     {
         return 1;
     }
@@ -132,10 +145,12 @@ int test_flash_session()
     }
 
     // Close with writes still outstanding. Every accepted request must complete.
-    std::vector<std::future<FlashStatus>> pending;
-    for (std::size_t i = 0; i < 128; ++i)
+    std::array<FlashStatus, 128> results{};
+    results.fill(FLASH_NOT_OPEN);
+    for (std::size_t i = 0; i < results.size(); ++i)
     {
-        pending.push_back(session.write_async(100, {static_cast<Byte>(i)}));
+        session.write_async(100, {static_cast<Byte>(i)},
+                            [&, i](FlashStatus status) { results[i] = status; });
     }
     std::array<FlashStatus, 2> closed{};
     {
@@ -147,15 +162,14 @@ int test_flash_session()
     {
         return 1;
     }
-    for (auto &result : pending)
+    for (const auto result : results)
     {
-        if (result.get() != FLASH_OK)
+        if (result != FLASH_OK)
         {
             return 1;
         }
     }
     if (session.read(100, actual) != FLASH_NOT_OPEN ||
-        session.write_async(100, {1}).get() != FLASH_NOT_OPEN ||
         session.erase_sector(0) != FLASH_NOT_OPEN || session.status() != FLASH_NOT_OPEN ||
         &FlashSession::instance() != &session)
     {
@@ -164,7 +178,7 @@ int test_flash_session()
 
     // A closed session also notifies the submitting thread exactly once.
     unsigned closed_notifications = 0;
-    auto closed_write = session.write_async(0, {1},
+    session.write_async(0, {1},
         [&](FlashStatus status)
         {
             if (status == FLASH_NOT_OPEN && std::this_thread::get_id() == caller &&
@@ -173,7 +187,7 @@ int test_flash_session()
                 ++closed_notifications;
             }
         });
-    if (closed_write.get() != FLASH_NOT_OPEN || closed_notifications != 1)
+    if (closed_notifications != 1 || session.flush())
     {
         return 1;
     }

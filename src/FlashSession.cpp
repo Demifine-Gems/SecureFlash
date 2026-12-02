@@ -4,7 +4,6 @@
  */
 #include "FlashSession.h"
 
-#include <exception>
 #include <optional>
 #include <utility>
 
@@ -59,10 +58,9 @@ std::string FlashSession::status_string(FlashStatus status) const
     return m_library.status_string(status);
 }
 
-void FlashSession::WriteRequest::finish(FlashStatus result)
+bool FlashSession::WriteRequest::notify(FlashStatus result) const noexcept
 {
-    // Do not let exceptions from application callbacks terminate the writer.
-    // The future is ready only after the notification has completed.
+    // Never let an application callback exception terminate the writer.
     try
     {
         if (callback)
@@ -72,17 +70,14 @@ void FlashSession::WriteRequest::finish(FlashStatus result)
     }
     catch (...)
     {
-        completion.set_exception(std::current_exception());
-        return;
+        return false;
     }
-    completion.set_value(result);
+    return result == FLASH_OK;
 }
 
-std::future<FlashStatus> FlashSession::write_async(std::size_t address, ByteBuffer data,
-                                                 WriteCallback callback)
+void FlashSession::write_async(std::size_t address, ByteBuffer data, WriteCallback callback)
 {
-    WriteRequest request{address, std::move(data), {}, std::move(callback)};
-    auto result = request.completion.get_future();
+    WriteRequest request{address, std::move(data), std::move(callback)};
     FlashStatus rejection = FLASH_OK;
     {
         std::lock_guard lock(m_queue_mutex);
@@ -98,18 +93,27 @@ std::future<FlashStatus> FlashSession::write_async(std::size_t address, ByteBuff
         {
             m_queue.push(std::move(request));
         }
+        if (rejection != FLASH_OK)
+        {
+            m_write_failed = true;
+        }
     }
     if (rejection != FLASH_OK)
     {
-        // There is no worker operation for a rejected request. Notify the caller
-        // synchronously, but never while holding the queue mutex.
-        request.finish(rejection);
+        // Rejected requests have no worker operation. Notify without locks.
+        request.notify(rejection);
     }
     else
     {
         m_cv.notify_one();
     }
-    return result;
+}
+
+bool FlashSession::flush()
+{
+    std::unique_lock lock(m_queue_mutex);
+    m_idle_cv.wait(lock, [this] { return m_queue.empty() && !m_write_in_progress; });
+    return !m_write_failed;
 }
 
 FlashStatus FlashSession::read(std::size_t address, ByteBuffer &buffer)
@@ -148,6 +152,7 @@ void FlashSession::writer_loop()
             }
             request.emplace(std::move(m_queue.front()));
             m_queue.pop();
+            m_write_in_progress = true;
         }
 
         FlashStatus result;
@@ -158,7 +163,13 @@ void FlashSession::writer_loop()
             result = m_library.write(request->address, request->data.data(), request->data.size());
         }
         // External notification must run without either resource mutex held.
-        request->finish(result);
+        const bool success = request->notify(result);
+        {
+            std::lock_guard lock(m_queue_mutex);
+            m_write_failed = m_write_failed || !success;
+            m_write_in_progress = false;
+        }
+        m_idle_cv.notify_all();
     }
 }
 

@@ -5,9 +5,12 @@
 #include "FlashSession.h"
 #include "test_cases.h"
 
+#include <atomic>
 #include <chrono>
 #include <iostream>
 #include <filesystem>
+#include <semaphore>
+#include <thread>
 
 #if defined(_WIN32)
 #ifndef NOMINMAX
@@ -54,48 +57,72 @@ int test_flash_session_locking(const char *module_path)
         return 1;
     }
     const auto caller = std::this_thread::get_id();
-    std::promise<bool> notified;
-    auto notification = notified.get_future();
-    auto first = session.write_async(0, {1},
-        [&](FlashStatus status)
-        {
-            // These queries take the two resource locks: the callback must not
-            // be invoked while either lock is already held by the writer.
-            notified.set_value(status == FLASH_OK && std::this_thread::get_id() != caller &&
-                               session.status() == FLASH_OK &&
-                               session.status_string(status) == "Fake flash status");
-        });
+    std::atomic<bool> callback_entered{false};
+    std::binary_semaphore callback_started{0};
+    std::binary_semaphore release_callback{0};
+    std::binary_semaphore submitted{0};
+    bool callback_ok = false;
+    FlashStatus second_status = FLASH_NOT_OPEN;
+
+    session.write_async(0, {1},
+                        [&](FlashStatus status)
+                        {
+                            callback_entered.store(true);
+                            callback_ok = status == FLASH_OK &&
+                                          std::this_thread::get_id() != caller &&
+                                          session.status() == FLASH_OK &&
+                                          session.status_string(status) == "Fake flash status";
+                            callback_started.release();
+                            // Leave the second write queued, outside the device lock.
+                            release_callback.acquire();
+                        });
+
     if (!wait_for_write())
     {
         release_write();
+        release_callback.release();
         session.close();
         std::cerr << "Writer did not start\n";
         return 1;
     }
-    const bool pending_while_blocked =
-        notification.wait_for(std::chrono::seconds(0)) == std::future_status::timeout &&
-        first.wait_for(std::chrono::seconds(0)) == std::future_status::timeout;
+    const bool pending_while_blocked = !callback_entered.load();
 
-    auto submission =
-        std::async(std::launch::async, [&session] { return session.write_async(1, {2}); });
-    const bool independent =
-        submission.wait_for(std::chrono::seconds(5)) == std::future_status::ready;
-
-    // Always release the writer, including when a regression blocks submission.
-    release_write();
-    auto second = submission.get();
-    // Observe the callback before ever calling get() on the write future.
-    const bool callback_ok =
-        notification.wait_for(std::chrono::seconds(5)) == std::future_status::ready &&
-        notification.get();
-    const auto first_status = first.get();
-    const auto second_status = second.get();
-    const auto close_status = session.close();
-    if (!independent || !pending_while_blocked || !callback_ok)
+    std::jthread submission([&]
     {
-        std::cerr << "Queue independence or asynchronous callback contract failed\n";
+        session.write_async(1, {0x22},
+                            [&](FlashStatus status) { second_status = status; });
+        submitted.release();
+    });
+    const bool independent = submitted.try_acquire_for(std::chrono::seconds(5));
+
+    // Always release the device, including if submission blocks.
+    release_write();
+    submission.join();
+
+    if (!callback_started.try_acquire_for(std::chrono::seconds(5)))
+    {
+        release_callback.release();
+        session.close();
+        std::cerr << "Writer did not notify completion\n";
         return 1;
     }
-    return first_status == FLASH_OK && second_status == FLASH_OK && close_status == FLASH_OK ? 0
-                                                                                             : 1;
+
+    // The writer is paused in the first callback. The second write is still
+    // queued; a read must finish and see the previous value.
+    ByteBuffer actual(1);
+    const bool read_before_queued_write =
+        session.read(1, actual) == FLASH_OK && actual[0] == 0x11;
+
+    release_callback.release();
+    const bool flushed = session.flush();
+    const bool read_after_flush = session.read(1, actual) == FLASH_OK && actual[0] == 0x22;
+    const auto close_status = session.close();
+
+    if (!independent || !pending_while_blocked || !callback_ok || !read_before_queued_write ||
+        !flushed || !read_after_flush || second_status != FLASH_OK || close_status != FLASH_OK)
+    {
+        std::cerr << "Queue independence, callback or read ordering contract failed\n";
+        return 1;
+    }
+    return 0;
 }

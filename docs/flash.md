@@ -122,19 +122,30 @@ matches OpenSSL's unsigned char buffers directly, without pointer casts.
 Reads receive a pre-sized buffer by reference; callers must not access
 that buffer concurrently during the read. Writes take the buffer by value,
 allowing a copy or transfer of ownership via std::move. The queue owns
-all pending buffers and optional WriteCallback objects. The worker invokes
+all pending buffers and optional WriteCallback objects. write_async returns
+void: there is no promise, future or pending result list. The worker invokes
 an accepted request's callback after the write, outside both resource
-mutexes. A rejected request invokes the callback synchronously on the
-submitting thread, also outside the locks. The future becomes ready after
-notification and contains the flash status, or the callback exception if
-it throws. Callbacks must not wait for queued writes or call close(); keep
-them short and ensure captured objects outlive completion.
+mutexes. Rejected requests invoke the callback synchronously on the
+submitting thread, also outside the locks. A failed write, a rejected
+request or a throwing callback marks the session's accumulated write
+status as failed. Callback exceptions are contained so the worker continues.
 
-The console callback prints the completion using std::osyncstream; the
-main thread can remain blocked in getline or submit additional writes.
-Callers must still wait for relevant futures to guarantee read-after-write
-order. The console waits before reads, erases, flush and exit, but does not
-print the completion again at those barriers.
+The console callback prints completion using std::osyncstream; the main
+thread can remain blocked in getline or submit additional writes. Reads
+and erases do not drain the queue. They compete for m_flash_mutex and can
+run before previously submitted writes. The mutex prevents simultaneous
+device operations but does not guarantee submission order or fairness.
+A read may therefore see an older or erased record; an erase may be
+followed by a queued overwrite.
+
+An explicit flush() waits until m_queue is empty and m_write_in_progress
+is false, including completion of accepted requests' callbacks. These flags
+and the accumulated m_write_failed state are protected by m_queue_mutex;
+m_idle_cv wakes flush callers when the worker finishes. An empty queue
+alone is insufficient because a request may already have been dequeued.
+flush returns the cumulative write/notification success flag. Callbacks
+must not call flush or close, or wait for queued writes. Keep them short
+and ensure captured objects outlive completion.
 
 The synchronization responsibilities are separated:
 
@@ -161,9 +172,11 @@ The queue remains unbounded in this educational implementation, but
 submitting a write no longer waits for the device mutex. The
 flash.session_locking regression test loads a separate gated fake module to confirm
 that a write can be submitted while flash_write() is blocked and that its
-callback runs on the worker after release, before the caller retrieves the
-future. The session test also verifies rejection notifications and callback
-exception propagation without stopping the worker. Direct C
+callback runs on the worker after release. While the first callback is
+paused outside the device lock, a read observes the old byte despite a
+second queued write; after explicit flush it observes the new byte.
+The session test also checks rejection notifications, callback exception
+containment, explicit synchronization and draining on close. Direct C
 access outside the wrapper is not synchronized. CTest uses isolated
 working directories so tests never operate on the application's image.
 

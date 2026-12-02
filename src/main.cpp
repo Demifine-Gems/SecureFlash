@@ -8,7 +8,6 @@
 #include <charconv>
 #include <cstddef>
 #include <exception>
-#include <future>
 #include <iomanip>
 #include <iostream>
 #include <sstream>
@@ -17,7 +16,6 @@
 #include <syncstream>
 #include <system_error>
 #include <utility>
-#include <vector>
 
 namespace
 {
@@ -75,7 +73,7 @@ void print_help()
     std::osyncstream(std::cout) << "Commands:\n"
               << "  write <address> <text>  Encrypt and queue a record\n"
               << "  raw-write <address> <text>  Queue unencrypted bytes (diagnostic)\n"
-              << "  flush                   Wait for pending write completions\n"
+              << "  flush                   Explicitly wait for queued writes and callbacks\n"
               << "  read <address> <size>   Verify and decrypt (original plaintext size)\n"
               << "  raw-read <address> <size>  Read stored bytes (diagnostic)\n"
               << "  erase <sector>          Erase one sector to FF\n"
@@ -87,7 +85,7 @@ void print_help()
 }
 
 void write_command(FlashSession &session, const Encrypter &encrypter, bool raw,
-                   std::istringstream &args, std::vector<std::future<FlashStatus>> &pending)
+                   std::istringstream &args)
 {
     std::size_t address = 0;
     std::string text;
@@ -126,7 +124,7 @@ void write_command(FlashSession &session, const Encrypter &encrypter, bool raw,
     // the callback may run after this function has returned.
     std::osyncstream(std::cout)
         << "SUBMITTING: " << stored_size << " bytes at " << address << '\n';
-    pending.push_back(session.write_async(
+    session.write_async(
         address, std::move(buffer),
         [&session, address, stored_size](FlashStatus status)
         {
@@ -142,35 +140,7 @@ void write_command(FlashSession &session, const Encrypter &encrypter, bool raw,
                     << "ERROR: " << session.status_string(status) << " (write at " << address
                     << ')' << std::endl;
             }
-        }));
-}
-
-/** @brief Wait at ordering barriers; completion callbacks already report the results. */
-bool flush_writes(std::vector<std::future<FlashStatus>> &pending)
-{
-    bool success = true;
-    for (auto &result : pending)
-    {
-        try
-        {
-            if (result.get() != FLASH_OK)
-            {
-                success = false;
-            }
-        }
-        catch (const std::exception &error)
-        {
-            std::osyncstream(std::cout) << "ERROR: write callback: " << error.what() << '\n';
-            success = false;
-        }
-        catch (...)
-        {
-            std::osyncstream(std::cout) << "ERROR: write callback failed\n";
-            success = false;
-        }
-    }
-    pending.clear();
-    return success;
+        });
 }
 
 void read_command(FlashSession &session, const Encrypter &encrypter, bool raw,
@@ -255,16 +225,6 @@ void erase_command(FlashSession &session, std::istringstream &args)
 /** @brief Process console commands; write operations run on the dedicated worker. */
 int run_console(FlashSession &session, const Encrypter &encrypter)
 {
-    std::vector<std::future<FlashStatus>> pending;
-    bool success = true;
-    const auto drain = [&]
-    {
-        if (!flush_writes(pending))
-        {
-            success = false;
-        }
-    };
-
     print_help();
     std::string line;
     while (true)
@@ -283,20 +243,20 @@ int run_console(FlashSession &session, const Encrypter &encrypter)
         }
         if (command == "write" || command == "raw-write")
         {
-            write_command(session, encrypter, command == "raw-write", args, pending);
+            write_command(session, encrypter, command == "raw-write", args);
         }
         else if (command == "flush" && no_more_arguments(args))
         {
-            drain();
+            const bool success = session.flush();
+            std::osyncstream(std::cout)
+                << (success ? "OK: writes flushed\n" : "ERROR: a write or callback failed\n");
         }
         else if (command == "read" || command == "raw-read")
         {
-            drain();
             read_command(session, encrypter, command == "raw-read", args);
         }
         else if (command == "erase")
         {
-            drain();
             erase_command(session, args);
         }
         else if (command == "version" && no_more_arguments(args))
@@ -309,21 +269,19 @@ int run_console(FlashSession &session, const Encrypter &encrypter)
         }
         else if (command == "exit" && no_more_arguments(args))
         {
-            drain();
-            return success ? 0 : 1;
+            return 0;
         }
         else
         {
             std::osyncstream(std::cout) << "ERROR: unknown command or invalid arguments. Type help.\n";
         }
     }
-    drain();
     if (!std::cin.eof())
     {
         std::osyncstream(std::cerr) << "ERROR: console input failed\n";
         return 1;
     }
-    return success ? 0 : 1;
+    return 0;
 }
 } // namespace
 
@@ -352,7 +310,8 @@ int main()
             std::osyncstream(std::cerr) << session.status_string(status) << '\n';
             return 1;
         }
-        return result;
+        // close() has joined the writer, so flush() returns immediately.
+        return result == 0 && session.flush() ? 0 : 1;
     }
     catch (const std::exception &error)
     {
