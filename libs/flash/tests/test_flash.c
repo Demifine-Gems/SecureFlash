@@ -3,6 +3,7 @@
  * @brief Unit tests of the public C flash API.
  */
 #include "flash.h"
+#include "test_cases.h"
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
@@ -20,17 +21,13 @@ _Static_assert(sizeof(FlashStatus) == 4, "FlashStatus must remain 32-bit");
         }                                                                          \
     } while (0)
 
-int main(int argc, char **argv)
+int test_flash(const char *test_case)
 {
     FILE *file = NULL;
     int result = 0;
     const char *path = "flash.bin";
     FlashByte data[] = {0xAA, 0x55, 0x00, 0xF0};
     FlashByte actual[sizeof data] = {0};
-    if (argc != 2)
-    {
-        return 1;
-    }
     /* Only manipulate the backing file in a dedicated CTest fixture directory. */
     FILE *marker = fopen(".secureflash-test-directory", "rb");
     if (marker == NULL)
@@ -44,7 +41,7 @@ int main(int argc, char **argv)
         return 1;
     }
 
-    if (strcmp(argv[1], "version") == 0)
+    if (strcmp(test_case, "version") == 0)
     {
         CHECK(flash_get_version() != NULL);
         CHECK(strcmp(flash_get_version(), FLASH_VERSION_STRING) == 0);
@@ -52,7 +49,7 @@ int main(int argc, char **argv)
         CHECK(flash_read(0, actual, sizeof actual) == FLASH_NOT_OPEN);
         goto cleanup;
     }
-    if (strcmp(argv[1], "invalid_image") == 0)
+    if (strcmp(test_case, "invalid_image") == 0)
     {
         file = fopen(path, "wb");
         CHECK(file != NULL);
@@ -68,7 +65,7 @@ int main(int argc, char **argv)
         CHECK(fgetc(file) == EOF);
         goto cleanup;
     }
-    if (strcmp(argv[1], "lifecycle") == 0)
+    if (strcmp(test_case, "lifecycle") == 0)
     {
         CHECK(flash_read(0, actual, sizeof actual) == FLASH_NOT_OPEN);
         CHECK(flash_write(0, data, sizeof data) == FLASH_NOT_OPEN);
@@ -86,7 +83,7 @@ int main(int argc, char **argv)
         goto cleanup;
     }
     CHECK(flash_open() == FLASH_OK);
-    if (strcmp(argv[1], "erased") == 0)
+    if (strcmp(test_case, "erased") == 0)
     {
         CHECK(flash_read(0, actual, sizeof actual) == FLASH_OK);
         for (size_t i = 0; i < sizeof actual; ++i)
@@ -99,7 +96,7 @@ int main(int argc, char **argv)
             CHECK(actual[i] == 0xFF);
         }
     }
-    else if (strcmp(argv[1], "persistence") == 0)
+    else if (strcmp(test_case, "persistence") == 0)
     {
         size_t address = FLASH_SECTOR_SIZE - 2;
         CHECK(flash_write(address, data, sizeof data) == FLASH_OK);
@@ -108,7 +105,7 @@ int main(int argc, char **argv)
         CHECK(flash_read(address, actual, sizeof actual) == FLASH_OK);
         CHECK(memcmp(data, actual, sizeof data) == 0);
     }
-    else if (strcmp(argv[1], "bounds") == 0)
+    else if (strcmp(test_case, "bounds") == 0)
     {
         CHECK(flash_read(FLASH_CAPACITY - 1, actual, 2) == FLASH_OUT_OF_BOUNDS);
         CHECK(flash_write(FLASH_CAPACITY, data, 1) == FLASH_OUT_OF_BOUNDS);
@@ -117,7 +114,7 @@ int main(int argc, char **argv)
         CHECK(flash_erase_sector(FLASH_SECTOR_COUNT) == FLASH_OUT_OF_BOUNDS);
         CHECK(flash_read(FLASH_CAPACITY, NULL, 0) == FLASH_OK);
     }
-    else if (strcmp(argv[1], "overwrite") == 0)
+    else if (strcmp(test_case, "overwrite") == 0)
     {
         const FlashByte initial[] = {0xAA, 0x00, 0x55, 0xBB};
         const FlashByte replacement[] = {0xFF, 0xCC};
@@ -133,7 +130,7 @@ int main(int argc, char **argv)
         CHECK(flash_read(100, actual, sizeof actual) == FLASH_OK);
         CHECK(memcmp(expected, actual, sizeof expected) == 0);
     }
-    else if (strcmp(argv[1], "cross_sector_overwrite") == 0)
+    else if (strcmp(test_case, "cross_sector_overwrite") == 0)
     {
         FlashByte initial[FLASH_SECTOR_SIZE + 4];
         FlashByte replacement[FLASH_SECTOR_SIZE + 2];
@@ -149,7 +146,7 @@ int main(int argc, char **argv)
         CHECK(memcmp(readback + 1, replacement, sizeof replacement) == 0);
         CHECK(readback[sizeof readback - 1] == 0x00);
     }
-    else if (strcmp(argv[1], "erase") == 0)
+    else if (strcmp(test_case, "erase") == 0)
     {
         CHECK(flash_write(FLASH_SECTOR_SIZE - 1, data, sizeof data) == FLASH_OK);
         CHECK(flash_erase_sector(1) == FLASH_OK);
@@ -160,7 +157,7 @@ int main(int argc, char **argv)
             CHECK(actual[i] == 0xFF);
         }
     }
-    else if (strcmp(argv[1], "invalid_arguments") == 0)
+    else if (strcmp(test_case, "invalid_arguments") == 0)
     {
         CHECK(flash_read(0, NULL, 1) == FLASH_INVALID_ARGUMENT);
         CHECK(flash_write(0, NULL, 1) == FLASH_INVALID_ARGUMENT);

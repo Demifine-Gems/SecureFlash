@@ -45,9 +45,8 @@ void *load_module()
     const auto path = library_path();
 #if defined(_WIN32)
     // Use an absolute path and restrict the dependency search to safe locations.
-    auto handle = LoadLibraryExW(path.c_str(), nullptr,
-                                  LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR |
-                                      LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+    auto handle = LoadLibraryExW(
+        path.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
     if (handle == nullptr)
     {
         const auto error = GetLastError();
@@ -60,8 +59,8 @@ void *load_module()
     if (handle == nullptr)
     {
         const char *error = dlerror();
-        throw std::runtime_error("Cannot load flash library: " + path.string() +
-                                 " (" + (error ? error : "unknown error") + ")");
+        throw std::runtime_error("Cannot load flash library: " + path.string() + " (" +
+                                 (error ? error : "unknown error") + ")");
     }
     return handle;
 #endif
@@ -79,8 +78,7 @@ void unload_module(void *handle) noexcept
     }
 }
 
-template <typename Function>
-Function load_symbol(void *handle, const char *name)
+template <typename Function> Function load_symbol(void *handle, const char *name)
 {
 #if defined(_WIN32)
     const auto address = GetProcAddress(static_cast<HMODULE>(handle), name);
@@ -107,8 +105,7 @@ FlashLibrary::FlashLibrary() : m_handle(load_module())
     try
     {
         // This bootstrap function must retain its signature across ABI versions.
-        get_abi_version =
-            load_symbol<decltype(get_abi_version)>(m_handle, "flash_get_abi_version");
+        get_abi_version = load_symbol<decltype(get_abi_version)>(m_handle, "flash_get_abi_version");
         const auto abi = get_abi_version();
         if (abi != FLASH_ABI_VERSION)
         {
@@ -124,8 +121,7 @@ FlashLibrary::FlashLibrary() : m_handle(load_module())
         read = load_symbol<decltype(read)>(m_handle, "flash_read");
         write = load_symbol<decltype(write)>(m_handle, "flash_write");
         erase_sector = load_symbol<decltype(erase_sector)>(m_handle, "flash_erase_sector");
-        status_string =
-            load_symbol<decltype(status_string)>(m_handle, "flash_status_string");
+        status_string = load_symbol<decltype(status_string)>(m_handle, "flash_status_string");
     }
     catch (...)
     {

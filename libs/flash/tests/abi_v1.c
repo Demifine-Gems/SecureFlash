@@ -8,6 +8,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
+#include "test_cases.h"
 
 #if defined(_WIN32)
 #define ABI_V1_IMPORT __declspec(dllimport)
@@ -24,11 +25,11 @@ ABI_V1_IMPORT AbiV1Status ABI_V1_CALL flash_open(void);
 ABI_V1_IMPORT AbiV1Status ABI_V1_CALL flash_close(void);
 ABI_V1_IMPORT AbiV1Status ABI_V1_CALL flash_read(size_t address, uint8_t *buffer, size_t size);
 ABI_V1_IMPORT AbiV1Status ABI_V1_CALL flash_write(size_t address, const uint8_t *buffer,
-                                                 size_t size);
+                                                  size_t size);
 ABI_V1_IMPORT AbiV1Status ABI_V1_CALL flash_erase_sector(size_t sector);
 ABI_V1_IMPORT const char *ABI_V1_CALL flash_status_string(AbiV1Status status);
 
-int main(void)
+int test_abi_v1(void)
 {
     const char *version = flash_get_version();
     if (version == NULL || version[0] == '\0' || flash_get_abi_version() != 1u)
@@ -44,11 +45,9 @@ int main(void)
     }
 
     int result = 0;
-    if (flash_open() != 6 || flash_read(0, NULL, 1) != 1 ||
-        flash_read(1048576u, actual, 1) != 2 || flash_erase_sector(0) != 0 ||
-        flash_write(0, data, sizeof data) != 0 ||
-        flash_read(0, actual, sizeof actual) != 0 ||
-        memcmp(data, actual, sizeof data) != 0 ||
+    if (flash_open() != 6 || flash_read(0, NULL, 1) != 1 || flash_read(1048576u, actual, 1) != 2 ||
+        flash_erase_sector(0) != 0 || flash_write(0, data, sizeof data) != 0 ||
+        flash_read(0, actual, sizeof actual) != 0 || memcmp(data, actual, sizeof data) != 0 ||
         flash_status_string(0) == NULL)
     {
         result = 1;

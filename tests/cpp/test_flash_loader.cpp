@@ -3,11 +3,12 @@
  * @brief Probe the real FlashSession constructor without linking the flash library.
  */
 #include "FlashSession.h"
+#include "test_cases.h"
 
 #include <exception>
 #include <iostream>
 
-int main()
+int test_flash_loader()
 {
     try
     {

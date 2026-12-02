@@ -47,3 +47,7 @@ install(TARGETS flash_lib
 install(FILES flash.h
     DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"
 )
+
+if(BUILD_TESTING)
+    add_subdirectory(tests)
+endif()

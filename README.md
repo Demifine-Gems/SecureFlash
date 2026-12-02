@@ -314,6 +314,35 @@ The project defines 18 tests, including rejection of a missing library, an incom
 ABI and a missing mandatory export. Test images are isolated
 in build directories rather than using the application's flash.bin.
 
+The C library owns its 11 tests in libs/flash/tests and builds the tests_c
+executable. The seven C++ and application integration tests live in tests/cpp
+and share the tests_cpp executable. The C source in tests/cpp/fixtures only
+builds deliberately incomplete modules for the C++ loader tests.
+
+To build the two test executables and run each group on Windows:
+
+```powershell
+cmake --build --preset windows-debug --target tests_c tests_cpp
+.\build\native\bin\Debug\tests_c.exe
+.\build\native\bin\Debug\tests_cpp.exe
+```
+
+Without arguments, each executable launches its CTest group. Keep the
+configured build tree and CTest installation available: individual cases
+run in separate processes and marked working directories to isolate the
+singleton, fake modules and flash images. Building tests_cpp also builds
+the console and fake libraries required by its integration cases.
+
+Alternatively, select a group directly with CTest:
+
+```powershell
+ctest --preset windows-debug -L '^c$'
+ctest --preset windows-debug -L '^cpp$'
+```
+
+On Linux, use the debug preset and executable paths
+./build/native/bin/Debug/tests_c and ./build/native/bin/Debug/tests_cpp.
+
 [GitHub Actions](https://github.com/Demifine-Gems/SecureFlash/actions) builds and tests
 Debug and Release on Ubuntu/GCC and Windows/MSVC.
 
@@ -442,7 +471,8 @@ management. The flash API permits direct byte overwrites.
 | Example | bin/Debug/flash_demo.exe | bin/Debug/flash_demo |
 | Flash runtime library | bin/Debug/flash.dll | bin/Debug/flash.so |
 | Link-time library (C ABI tests only) | lib/Debug/flash.lib | bin/Debug/flash.so |
-| Tests | bin/Debug/test_flash.exe and test_flash_abi_v1.exe | bin/Debug/test_flash and test_flash_abi_v1 |
+| C tests | bin/Debug/tests_c.exe | bin/Debug/tests_c |
+| C++ tests | bin/Debug/tests_cpp.exe | bin/Debug/tests_cpp |
 
 All paths are relative to build/native; replace Debug with Release for
 optimized builds. Both platforms use the fixed runtime filename beside
@@ -690,11 +720,13 @@ for versioning rules and the regression-test strategy.
 
 ## Architecture
 
-- libs/flash: C11 shared library with a fixed runtime filename and versioned ABI.
+- libs/flash: C11 shared library with a fixed runtime filename and versioned ABI;
+  its C tests and tests_c runner live in libs/flash/tests.
 - src: interactive C++20 console, RAII FlashLibrary runtime loader,
   thread-safe FlashSession singleton, common ByteBuffer types and independent
   OpenSSL Encrypter class.
-- tests: CTest cases for the flash and crypto layers.
+- tests/cpp: C++ and integration cases, the tests_cpp runner and fake module fixtures.
+- tests/TestRunner.h: shared C/C++ support for launching each labeled CTest suite.
 - docs: design notes.
 
 Planned: record allocation/indexing and explicit commit validation.

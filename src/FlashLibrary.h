@@ -15,7 +15,7 @@
  */
 class FlashLibrary
 {
-public:
+  public:
     /** @throws std::runtime_error If loading, ABI validation or symbol lookup fails. */
     FlashLibrary();
     ~FlashLibrary();
@@ -34,7 +34,7 @@ public:
     decltype(&flash_erase_sector) erase_sector = nullptr;
     decltype(&flash_status_string) status_string = nullptr;
 
-private:
+  private:
     void *m_handle = nullptr;
 };
 

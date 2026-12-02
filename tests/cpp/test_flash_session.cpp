@@ -3,6 +3,7 @@
  * @brief Exercise singleton initialization, concurrent access and shutdown.
  */
 #include "FlashSession.h"
+#include "test_cases.h"
 
 #include <array>
 #include <filesystem>
@@ -16,7 +17,7 @@
 
 static_assert(std::is_same_v<Byte, unsigned char>);
 
-int main()
+int test_flash_session()
 {
     if (!std::ifstream(".secureflash-test-directory"))
     {
@@ -36,16 +37,17 @@ int main()
     std::vector<std::jthread> producers;
     for (std::size_t i = 0; i < count; ++i)
     {
-        producers.emplace_back([&, i]
-        {
-            auto &session = FlashSession::instance();
-            instances[i] = &session;
-            const auto value = static_cast<Byte>(i + 1);
-            auto result = session.write_async(i, {value});
-            ByteBuffer actual(1);
-            passed[i] = session.status() == FLASH_OK && result.get() == FLASH_OK &&
-                        session.read(i, actual) == FLASH_OK && actual[0] == value;
-        });
+        producers.emplace_back(
+            [&, i]
+            {
+                auto &session = FlashSession::instance();
+                instances[i] = &session;
+                const auto value = static_cast<Byte>(i + 1);
+                auto result = session.write_async(i, {value});
+                ByteBuffer actual(1);
+                passed[i] = session.status() == FLASH_OK && result.get() == FLASH_OK &&
+                            session.read(i, actual) == FLASH_OK && actual[0] == value;
+            });
     }
     producers.clear(); // Joining jthreads also synchronizes access to the results.
 
@@ -89,8 +91,8 @@ int main()
     }
     ByteBuffer actual(1);
     if (session.read(100, actual) != FLASH_OK || actual[0] != 0x55 ||
-        session.erase_sector(0) != FLASH_OK ||
-        session.read(100, actual) != FLASH_OK || actual[0] != 0xFF)
+        session.erase_sector(0) != FLASH_OK || session.read(100, actual) != FLASH_OK ||
+        actual[0] != 0xFF)
     {
         return 1;
     }
@@ -120,8 +122,8 @@ int main()
     }
     if (session.read(100, actual) != FLASH_NOT_OPEN ||
         session.write_async(100, {1}).get() != FLASH_NOT_OPEN ||
-        session.erase_sector(0) != FLASH_NOT_OPEN ||
-        session.status() != FLASH_NOT_OPEN || &FlashSession::instance() != &session)
+        session.erase_sector(0) != FLASH_NOT_OPEN || session.status() != FLASH_NOT_OPEN ||
+        &FlashSession::instance() != &session)
     {
         return 1;
     }

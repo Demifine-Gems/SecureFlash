@@ -24,7 +24,7 @@
  */
 class FlashSession
 {
-public:
+  public:
     /** @brief Get the unique instance; C++ guarantees thread-safe initialization. */
     static FlashSession &instance();
 
@@ -65,7 +65,7 @@ public:
     /** @brief Reject new operations, drain accepted writes, join and close the device. */
     FlashStatus close();
 
-private:
+  private:
     struct WriteRequest
     {
         std::size_t address;
