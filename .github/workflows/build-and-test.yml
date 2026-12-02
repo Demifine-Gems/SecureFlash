@@ -1,0 +1,58 @@
+name: Build and test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    name: ${{ matrix.os }} / ${{ matrix.preset }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022]
+        preset: [debug, release]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake ninja-build libssl-dev
+
+      - name: Configure, build and test (Linux / GCC)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          source ./scripts/prepare-env.sh
+          cmake --build --preset ${{ matrix.preset }}
+          ctest --preset ${{ matrix.preset }} --output-on-failure --no-tests=error --timeout 60
+
+      - name: Configure, build and test (Windows / MSVC)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          # Keep MSVC initialization, configuration and build in the same shell.
+          if ($env:VCPKG_INSTALLATION_ROOT -and (Test-Path -LiteralPath $env:VCPKG_INSTALLATION_ROOT)) {
+              .\scripts\prepare-env.ps1 -VcpkgRoot $env:VCPKG_INSTALLATION_ROOT
+          } else {
+              .\scripts\prepare-env.ps1
+          }
+          cmake --build --preset ${{ matrix.preset }}
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ctest --preset ${{ matrix.preset }} --output-on-failure --no-tests=error --timeout 60
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
