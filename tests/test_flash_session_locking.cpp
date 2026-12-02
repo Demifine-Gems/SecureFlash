@@ -7,68 +7,17 @@
 #include <chrono>
 #include <iostream>
 
-namespace
-{
-// The fake device deliberately holds the first write until the test releases it.
-std::promise<void> write_started;
-std::promise<void> release_write;
-std::shared_future<void> write_released = release_write.get_future().share();
-} // namespace
-
-// These C API definitions replace the real device only in this test executable.
-const char *FLASH_CALL flash_get_version(void)
-{
-    return FLASH_VERSION_STRING;
-}
-
-uint32_t FLASH_CALL flash_get_abi_version(void)
-{
-    return FLASH_ABI_VERSION;
-}
-
-FlashStatus FLASH_CALL flash_open(void)
-{
-    return FLASH_OK;
-}
-
-FlashStatus FLASH_CALL flash_close(void)
-{
-    return FLASH_OK;
-}
-
-FlashStatus FLASH_CALL flash_read(size_t, FlashByte *, size_t)
-{
-    return FLASH_OK;
-}
-
-FlashStatus FLASH_CALL flash_write(size_t address, const FlashByte *, size_t)
-{
-    if (address == 0)
-    {
-        write_started.set_value();
-        write_released.wait();
-    }
-    return FLASH_OK;
-}
-
-FlashStatus FLASH_CALL flash_erase_sector(size_t)
-{
-    return FLASH_OK;
-}
-
-const char *FLASH_CALL flash_status_string(FlashStatus)
-{
-    return "Fake flash status";
-}
+// The fake module is linked only for its two test-control functions.
+extern "C" FLASH_API bool FLASH_CALL fake_wait_for_write();
+extern "C" FLASH_API void FLASH_CALL fake_release_write();
 
 int main()
 {
     auto &session = FlashSession::instance();
-    auto started = write_started.get_future();
     auto first = session.write_async(0, {1});
-    if (started.wait_for(std::chrono::seconds(5)) != std::future_status::ready)
+    if (!fake_wait_for_write())
     {
-        release_write.set_value();
+        fake_release_write();
         std::cerr << "Writer did not start\n";
         return 1;
     }
@@ -81,7 +30,7 @@ int main()
         submission.wait_for(std::chrono::seconds(5)) == std::future_status::ready;
 
     // Always release the writer, including when a regression blocks submission.
-    release_write.set_value();
+    fake_release_write();
     auto second = submission.get();
     const auto first_status = first.get();
     const auto second_status = second.get();

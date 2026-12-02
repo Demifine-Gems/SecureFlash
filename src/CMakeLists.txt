@@ -1,7 +1,10 @@
-# Internal C++ wrapper; the C flash library remains a versioned shared library.
-add_library(flash_session_lib STATIC FlashSession.cpp)
-target_include_directories(flash_session_lib PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
-target_link_libraries(flash_session_lib PUBLIC flash_lib Threads::Threads)
+# Load the C flash library explicitly rather than linking its import library.
+add_library(flash_session_lib STATIC FlashSession.cpp FlashLibrary.cpp)
+target_include_directories(flash_session_lib PUBLIC
+    "${CMAKE_CURRENT_SOURCE_DIR}"
+    "${PROJECT_SOURCE_DIR}/libs/flash")
+target_link_libraries(flash_session_lib PUBLIC Threads::Threads PRIVATE ${CMAKE_DL_LIBS})
+add_dependencies(flash_session_lib flash_lib)
 secureflash_enable_warnings(flash_session_lib)
 
 # Keep cryptography separate from the flash driver and its writer thread.

@@ -37,6 +37,7 @@ read, then decrypt it with Encrypter. The caller supplies N and the
 starting address, so allocation is bounded by the flash capacity.
 
 The C API, ABI 1, flash mutexes and raw image format remain unchanged.
+FlashSession loads the C library explicitly; Encrypter has no module-loading dependency.
 Old plaintext data is not migrated. Raw reads and writes deliberately
 bypass the crypto layer for diagnostics and corruption demonstrations.
 

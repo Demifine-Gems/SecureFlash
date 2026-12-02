@@ -4,8 +4,8 @@ A small educational flash memory storage simulator in C and C++.
 
 ## Project status
 
-**Milestone 4:** authenticated encrypted records with OpenSSL, backed by the
-thread-safe C++20 flash session and its asynchronous writer.
+**Milestone 5:** explicit runtime loading and ABI validation of the C flash library,
+with authenticated encrypted records and asynchronous C++20 writes.
 
 ## Build and run
 
@@ -300,8 +300,12 @@ CTest runs the registered flash unit tests, including overwrite,
 persistence, bounds checking, version reporting and the ABI v1 consumer
 test, an end-to-end console test, a concurrent session test and a lock
 independence regression test, plus encrypted record unit tests.
-The project defines 15 tests. Test images are isolated
+The project defines 18 tests, including rejection of a missing library, an incompatible
+ABI and a missing mandatory export. Test images are isolated
 in build directories rather than using the application's flash.bin.
+
+[GitHub Actions](https://github.com/Demifine-Gems/SecureFlash/actions) builds and tests
+Debug and Release on Ubuntu/GCC and Windows/MSVC.
 
 ### 5. Run the application
 
@@ -321,9 +325,13 @@ in build directories rather than using the application's flash.bin.
 
 Build the corresponding configuration before running it.
 
-The application loads the shared C library through normal dynamic linking,
-checks the ABI version, opens the flash device and displays the available
-commands. No manual LoadLibrary or dlopen call is needed.
+FlashSession constructs a FlashLibrary RAII owner, which explicitly loads
+flash.dll (Windows) or flash.so (Linux) from the executable's directory.
+It resolves flash_get_abi_version first and rejects a different ABI before
+resolving the remaining mandatory exports or opening the flash image.
+Windows uses LoadLibraryExW / GetProcAddress / FreeLibrary; Linux uses
+dlopen / dlsym / dlclose. The console does not link the flash import library.
+A missing or incompatible module produces a startup error.
 
 | Command | Purpose |
 | --- | --- |
@@ -383,7 +391,8 @@ same image across Debug and Release. Existing contents are preserved.
 The C++ FlashSession singleton opens the device once and starts a dedicated
 writer thread. It cannot be copied or moved. Its private destructor calls
 close() as a fallback; normal shutdown explicitly drains accepted writes,
-joins the worker and closes the image, checking the result.
+joins the worker and closes the image, checking the result. The module stays
+loaded until the singleton is destroyed so version and error queries remain valid.
 
 The C library defines FlashByte as unsigned char and requires eight-bit
 bytes. The C++ layer aliases FlashByte as Byte and uses ByteBuffer
@@ -421,15 +430,15 @@ management. The flash API permits direct byte overwrites.
 | File | Windows (MSVC) | Linux |
 | --- | --- | --- |
 | Example | bin/Debug/flash_demo.exe | bin/Debug/flash_demo |
-| Flash runtime library | bin/Debug/flash-1.dll | bin/Debug/libflash.so.1.1.0 |
-| Link-time library | lib/Debug/flash-1.lib | bin/Debug/libflash.so |
+| Flash runtime library | bin/Debug/flash.dll | bin/Debug/flash.so |
+| Link-time library (C ABI tests only) | lib/Debug/flash.lib | bin/Debug/flash.so |
 | Tests | bin/Debug/test_flash.exe and test_flash_abi_v1.exe | bin/Debug/test_flash and test_flash_abi_v1 |
 
 All paths are relative to build/native; replace Debug with Release for
-optimized builds. Linux also provides libflash.so.1 for ABI 1. Windows
-uses the DLL beside the executable, so no additional DLL PATH entry is
-needed for the normal build. Keep the executable and its matching
-runtime library together when moving or distributing binaries.
+optimized builds. Both platforms use the fixed runtime filename beside
+flash_demo, independent of the working directory. Keep the executable and
+its compatible runtime library together when moving or distributing binaries.
+OpenSSL remains a separate dependency of the application.
 
 ## Visual Studio Code
 
@@ -476,7 +485,7 @@ Open Run and Debug (Ctrl+Shift+D) and select the profile for your platform:
 
 On Windows, run prepare-env.ps1 and cmake --build --preset debug from
 the same terminal. Select the prebuilt profile, open src/main.cpp,
-src/Encrypter.cpp, src/FlashSession.cpp or flash.c, set a breakpoint
+src/Encrypter.cpp, src/FlashLibrary.cpp, src/FlashSession.cpp or flash.c, set a breakpoint
 with F9 and press F5. Enter commands in the integrated terminal, not the
 Debug Console. Rebuild Debug manually after source changes. The prebuilt
 profile does not run CMake or require a compiler environment in VS Code.
@@ -510,7 +519,9 @@ share the same source code but use separate compiled binaries.
 | CMake cannot find CMakePresets.json | Open a terminal in the SecureFlash repository root. |
 | Unsupported preset version | Upgrade CMake to at least 3.21. |
 | Generator or compiler mismatch | Use a clean build directory when changing the compiler or generator. |
-| Executable or DLL not found | Build the selected configuration first and use the bin/Debug or bin/Release paths. Keep the DLL beside the executable. |
+| Cannot load flash library | Build the selected configuration and keep flash.dll or flash.so beside flash_demo, not just in the working directory. |
+| Incompatible flash library ABI | Replace the module with one built for the application's expected ABI. |
+| Missing flash symbol | Use a module exporting every mandatory function declared in flash.h. |
 | Cannot overwrite a DLL or EXE on Windows | Stop debugging and close the running application before rebuilding. |
 | Stale flash_version.h include | Update the repository and reconfigure. Version constants now live directly in flash.h. |
 | format, format-check or docs target unavailable | Install clang-format or Doxygen and run cmake --preset default again. |
@@ -638,12 +649,24 @@ The ordinary build does not require either optional tool.
 
 ## Flash library and ABI
 
-The shared library is now 1.1.0 (ABI 1). On Windows the runtime
-file is flash-1.dll; on Linux it is libflash.so.1.1.0 (SONAME libflash.so.1).
-Only the public C API is exported. The version and ABI can be queried with
-flash_get_version() and flash_get_abi_version() without opening the device.
-Both version constants are maintained in libs/flash/flash.h; CMake reads them
-for the shared-library filename and ABI version. No generated header is needed.
+The C library remains version 1.1.0 (ABI 1). Its runtime filename is always
+flash.dll on Windows or flash.so on Linux; the filename does not encode the
+ABI. Only explicitly exported C functions are resolved. FlashLibrary
+checks flash_get_abi_version() against FLASH_ABI_VERSION before resolving
+the other functions and opening the image. Both version constants remain
+in libs/flash/flash.h, and CMake checks that the ABI equals the release
+major version.
+
+To replace the flash implementation, stop the application, build only
+the flash target, and replace the module beside the existing executable:
+
+    cmake --build --preset debug --target flash_lib
+
+A compatible module can be used without recompiling flash_demo. An
+incompatible ABI is rejected at startup. Executables from earlier versions
+that implicitly linked flash-1.dll or libflash.so.1 must be rebuilt once
+to use the new loader. The ABI check is a compatibility check, not a
+security signature; only load trusted binaries.
 
 To install the release library and its public headers to a local SDK directory:
 
@@ -655,9 +678,10 @@ for versioning rules and the regression-test strategy.
 
 ## Architecture
 
-- libs/flash: versioned C11 shared library with a file-backed flash model.
-- src: interactive C++20 console, thread-safe FlashSession singleton,
-  common ByteBuffer types and independent OpenSSL Encrypter class.
+- libs/flash: C11 shared library with a fixed runtime filename and versioned ABI.
+- src: interactive C++20 console, RAII FlashLibrary runtime loader,
+  thread-safe FlashSession singleton, common ByteBuffer types and independent
+  OpenSSL Encrypter class.
 - tests: CTest cases for the flash and crypto layers.
 - docs: design notes.
 

@@ -20,17 +20,13 @@ if(NOT FLASH_ABI_VERSION STREQUAL flash_major)
 endif()
 
 add_library(flash_lib SHARED flash.c)
+# The runtime filename stays fixed; the application checks the ABI explicitly.
 set_target_properties(flash_lib PROPERTIES
     OUTPUT_NAME flash
-    VERSION "${FLASH_VERSION}"
-    SOVERSION "${FLASH_ABI_VERSION}"
+    PREFIX ""
     C_VISIBILITY_PRESET hidden
     WINDOWS_EXPORT_ALL_SYMBOLS OFF
 )
-if(WIN32)
-    # A breaking ABI change must produce a differently named DLL.
-    set_target_properties(flash_lib PROPERTIES OUTPUT_NAME "flash-${FLASH_ABI_VERSION}")
-endif()
 
 target_compile_definitions(flash_lib PRIVATE FLASH_BUILDING_LIBRARY)
 target_include_directories(flash_lib PUBLIC

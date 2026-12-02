@@ -66,15 +66,15 @@ bool valid_range(std::size_t address, std::size_t size)
     return size != 0 && address <= FLASH_CAPACITY && size <= FLASH_CAPACITY - address;
 }
 
-void print_error(FlashStatus status)
+void print_error(FlashSession &session, FlashStatus status)
 {
-    std::cout << "ERROR: " << flash_status_string(status) << '\n';
+    std::cout << "ERROR: " << session.status_string(status) << '\n';
 }
 
-void print_version()
+void print_version(FlashSession &session)
 {
-    std::cout << "Flash library: " << flash_get_version() << " (ABI "
-              << flash_get_abi_version() << ")\n";
+    std::cout << "Flash library: " << session.library_version() << " (ABI "
+              << session.abi_version() << ")\n";
 }
 
 void print_help()
@@ -105,14 +105,14 @@ void write_command(FlashSession &session, const Encrypter &encrypter, bool raw,
     }
     if (!valid_range(address, text.size()))
     {
-        print_error(FLASH_OUT_OF_BOUNDS);
+        print_error(session, FLASH_OUT_OF_BOUNDS);
         return;
     }
 
     const auto stored_size = raw ? text.size() : Encrypter::record_size(text.size());
     if (!valid_range(address, stored_size))
     {
-        print_error(FLASH_OUT_OF_BOUNDS);
+        print_error(session, FLASH_OUT_OF_BOUNDS);
         return;
     }
 
@@ -135,7 +135,7 @@ void write_command(FlashSession &session, const Encrypter &encrypter, bool raw,
 }
 
 /** @brief Wait for submitted writes and report their actual completion status. */
-bool flush_writes(std::vector<PendingWrite> &pending)
+bool flush_writes(FlashSession &session, std::vector<PendingWrite> &pending)
 {
     bool success = true;
     for (auto &write : pending)
@@ -147,7 +147,7 @@ bool flush_writes(std::vector<PendingWrite> &pending)
         }
         else
         {
-            print_error(status);
+            print_error(session, status);
             success = false;
         }
     }
@@ -169,14 +169,14 @@ void read_command(FlashSession &session, const Encrypter &encrypter, bool raw,
     // Validate before allocating: a request cannot exceed the device capacity.
     if (!valid_range(address, size))
     {
-        print_error(FLASH_OUT_OF_BOUNDS);
+        print_error(session, FLASH_OUT_OF_BOUNDS);
         return;
     }
 
     const auto stored_size = raw ? size : Encrypter::record_size(size);
     if (!valid_range(address, stored_size))
     {
-        print_error(FLASH_OUT_OF_BOUNDS);
+        print_error(session, FLASH_OUT_OF_BOUNDS);
         return;
     }
 
@@ -185,7 +185,7 @@ void read_command(FlashSession &session, const Encrypter &encrypter, bool raw,
     const auto status = session.read(address, bytes);
     if (status != FLASH_OK)
     {
-        print_error(status);
+        print_error(session, status);
         return;
     }
 
@@ -226,7 +226,7 @@ void erase_command(FlashSession &session, std::istringstream &args)
     const auto status = session.erase_sector(sector);
     if (status != FLASH_OK)
     {
-        print_error(status);
+        print_error(session, status);
         return;
     }
     std::cout << "OK: erased sector " << sector << '\n';
@@ -239,7 +239,7 @@ int run_console(FlashSession &session, const Encrypter &encrypter)
     bool success = true;
     const auto drain = [&]
     {
-        if (!flush_writes(pending))
+        if (!flush_writes(session, pending))
         {
             success = false;
         }
@@ -275,7 +275,7 @@ int run_console(FlashSession &session, const Encrypter &encrypter)
         }
         else if (command == "version" && no_more_arguments(args))
         {
-            print_version();
+            print_version(session);
         }
         else if (command == "help" && no_more_arguments(args))
         {
@@ -304,28 +304,30 @@ int run_console(FlashSession &session, const Encrypter &encrypter)
 /** @brief Verify the loaded ABI, open the device and run the console. */
 int main()
 {
-    if (flash_get_abi_version() != FLASH_ABI_VERSION)
+    try
     {
-        std::cerr << "Incompatible flash library ABI\n";
+        // Singleton construction loads and validates the module before opening flash.
+        auto &session = FlashSession::instance();
+        if (session.status() != FLASH_OK)
+        {
+            std::cerr << session.status_string(session.status()) << '\n';
+            return 1;
+        }
+        print_version(session);
+
+        const Encrypter encrypter(DEMO_KEY);
+        const int result = run_console(session, encrypter);
+        const auto status = session.close();
+        if (status != FLASH_OK)
+        {
+            std::cerr << session.status_string(status) << '\n';
+            return 1;
+        }
+        return result;
+    }
+    catch (const std::exception &error)
+    {
+        std::cerr << "ERROR: " << error.what() << '\n';
         return 1;
     }
-    print_version();
-
-    const Encrypter encrypter(DEMO_KEY);
-
-    auto &session = FlashSession::instance();
-    if (session.status() != FLASH_OK)
-    {
-        std::cerr << flash_status_string(session.status()) << '\n';
-        return 1;
-    }
-
-    const int result = run_console(session, encrypter);
-    const auto status = session.close();
-    if (status != FLASH_OK)
-    {
-        std::cerr << flash_status_string(status) << '\n';
-        return 1;
-    }
-    return result;
 }

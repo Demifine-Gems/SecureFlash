@@ -36,8 +36,8 @@ The flash library is a C11 shared library with its own semantic release
 version. ABI v1 begins at version 1.0.0; earlier static prototypes are
 not covered by the compatibility promise.
 
-- Windows: flash-1.dll with an import library (flash-1.lib for MSVC).
-- Linux: libflash.so.1.1.0 with SONAME libflash.so.1.
+- Windows runtime filename: flash.dll (flash.lib import library for MSVC C tests).
+- Linux runtime filename: flash.so, without a lib prefix or version suffix.
 - Release 1.1.0 adds the FlashByte alias without changing ABI v1.
 - Public functions use C linkage and an explicit Windows calling convention.
 - FlashStatus is a signed 32-bit integer; its numeric codes are fixed.
@@ -51,23 +51,62 @@ when configuring the build, checks that the ABI matches the major release
 version, and reconfigures automatically when the header changes. No
 version header is generated. The installed SDK needs only flash.h.
 
+### Explicit loading
+
+FlashSession owns a FlashLibrary member, constructed before the device is
+opened or the worker starts. FlashLibrary resolves the executable's directory
+using GetModuleFileNameW on Windows or /proc/self/exe on Linux, and loads the
+fixed module filename from that directory. The current working directory
+still determines the location of flash.bin, not the location of the module.
+
+1. Load the module with LoadLibraryExW or dlopen (RTLD_NOW | RTLD_LOCAL).
+2. Resolve flash_get_abi_version using GetProcAddress or dlsym.
+3. Compare the returned ABI with the application's FLASH_ABI_VERSION.
+4. Only if they match, resolve all remaining mandatory C API exports.
+5. FlashSession opens the device through the resolved function pointer and
+   starts the worker.
+
+The function pointers use decltype(&flash_open), etc., to preserve the
+exact types and calling conventions declared in flash.h. On Windows,
+LoadLibraryExW uses an absolute path and restricted dependency search flags.
+Missing files, missing symbols and mismatched ABIs throw a startup error;
+a partially loaded module is released even when its constructor throws.
+The executable does not have a link-time dependency on the flash module.
+
+On shutdown, FlashSession rejects new requests, drains the queue, joins
+the writer and closes the device. FlashLibrary releases the module with
+FreeLibrary or dlclose when the singleton is destroyed, after the worker
+and all device operations have finished. The module remains loaded after
+close() to support version and status queries; returned strings are copied
+into C++ strings. Replacing a module requires stopping the process first.
+
 Compatible fixes increment the patch version. Additive, backward-compatible
 API changes increment the minor version. A breaking ABI change increments
-the major version and changes the DLL name or ELF SONAME. Never change
-existing function signatures, calling conventions, status values, public
-data layouts, or documented semantics within the same ABI major version.
-Use new functions for extensions. Never expose FILE pointers, private
-state, C++ classes, or library-owned memory that the caller must free.
+the major version, but the filename stays fixed. The bootstrap function
+flash_get_abi_version must retain its signature and calling convention
+across ABI versions so the loader can reject incompatible modules safely.
+Never change existing function signatures, calling conventions, status
+values, public data layouts, or documented semantics within the same ABI
+major version. Use new functions for extensions. Never expose FILE
+pointers, private state, C++ classes, or library-owned memory that the
+caller must free.
 
 Binary compatibility is scoped to the same OS, CPU architecture, ABI and
 compatible runtime. size_t follows the target architecture. A Linux shared
 object cannot be loaded by Windows or a 32-bit process by a 64-bit one.
+A matching ABI number is not proof of correct behavior or trustworthiness;
+only load trusted modules. Older implicitly linked executables that expect
+flash-1.dll or libflash.so.1 need one rebuild to use this new loader.
 
 The flash.abi_v1 test links a consumer compiled against frozen declarations,
 while flash.version checks the loaded library version. These tests are a
 baseline, not proof of compatibility between released binaries. For future
-releases also run a previously built ABI v1 consumer against the candidate
-library without recompiling it, and compare exported symbols.
+releases also run a previously built ABI v1 runtime-loading consumer
+against the candidate library without recompiling it, and compare exports.
+The flash.session and flash.console tests exercise successful explicit
+loading. The flash.loader.missing_library, flash.loader.wrong_abi and
+flash.loader.missing_symbol tests verify that invalid modules are rejected
+with a diagnostic before opening the flash image.
 
 ## Integration and concurrency
 
@@ -110,7 +149,7 @@ worker is started.
 
 The queue remains unbounded in this educational implementation, but
 submitting a write no longer waits for the device mutex. The
-flash.session_locking regression test uses a gated fake device to confirm
+flash.session_locking regression test loads a separate gated fake module to confirm
 that a write can be submitted while flash_write() is blocked. Direct C
 access outside the wrapper is not synchronized. CTest uses isolated
 working directories so tests never operate on the application's image.

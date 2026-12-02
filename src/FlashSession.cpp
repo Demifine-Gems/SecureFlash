@@ -13,7 +13,7 @@ FlashSession &FlashSession::instance()
     return session;
 }
 
-FlashSession::FlashSession() : m_status(flash_open())
+FlashSession::FlashSession() : m_library(), m_status(m_library.open())
 {
     if (m_status == FLASH_OK)
     {
@@ -23,7 +23,7 @@ FlashSession::FlashSession() : m_status(flash_open())
         }
         catch (...)
         {
-            flash_close();
+            m_library.close();
             throw;
         }
     }
@@ -38,6 +38,24 @@ FlashStatus FlashSession::status() const
 {
     std::lock_guard lock(m_queue_mutex);
     return m_status;
+}
+
+std::string FlashSession::library_version() const
+{
+    std::lock_guard lock(m_flash_mutex);
+    return m_library.get_version();
+}
+
+std::uint32_t FlashSession::abi_version() const
+{
+    std::lock_guard lock(m_flash_mutex);
+    return m_library.get_abi_version();
+}
+
+std::string FlashSession::status_string(FlashStatus status) const
+{
+    std::lock_guard lock(m_flash_mutex);
+    return m_library.status_string(status);
 }
 
 std::future<FlashStatus> FlashSession::write_async(std::size_t address, ByteBuffer data)
@@ -70,7 +88,7 @@ FlashStatus FlashSession::read(std::size_t address, ByteBuffer &buffer)
     {
         return FLASH_NOT_OPEN;
     }
-    return flash_read(address, buffer.data(), buffer.size());
+    return m_library.read(address, buffer.data(), buffer.size());
 }
 
 FlashStatus FlashSession::erase_sector(std::size_t sector)
@@ -80,7 +98,7 @@ FlashStatus FlashSession::erase_sector(std::size_t sector)
     {
         return FLASH_NOT_OPEN;
     }
-    return flash_erase_sector(sector);
+    return m_library.erase_sector(sector);
 }
 
 void FlashSession::writer_loop()
@@ -105,7 +123,7 @@ void FlashSession::writer_loop()
             // The queue remains available to producers throughout the flash write.
             std::lock_guard lock(m_flash_mutex);
             // Accepted requests must finish even after close() stops new submissions.
-            result = flash_write(request->address, request->data.data(), request->data.size());
+            result = m_library.write(request->address, request->data.data(), request->data.size());
         }
         request->completion.set_value(result);
     }
@@ -128,5 +146,5 @@ FlashStatus FlashSession::close()
     // Neither resource mutex may be held while the writer drains its queue.
     m_worker.join();
     std::lock_guard lock(m_flash_mutex);
-    return flash_close();
+    return m_library.close();
 }
