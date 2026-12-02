@@ -4,6 +4,7 @@
  */
 #include "FlashSession.h"
 
+#include <exception>
 #include <optional>
 #include <utility>
 
@@ -58,25 +59,56 @@ std::string FlashSession::status_string(FlashStatus status) const
     return m_library.status_string(status);
 }
 
-std::future<FlashStatus> FlashSession::write_async(std::size_t address, ByteBuffer data)
+void FlashSession::WriteRequest::finish(FlashStatus result)
 {
-    WriteRequest request{address, std::move(data), {}};
+    // Do not let exceptions from application callbacks terminate the writer.
+    // The future is ready only after the notification has completed.
+    try
+    {
+        if (callback)
+        {
+            callback(result);
+        }
+    }
+    catch (...)
+    {
+        completion.set_exception(std::current_exception());
+        return;
+    }
+    completion.set_value(result);
+}
+
+std::future<FlashStatus> FlashSession::write_async(std::size_t address, ByteBuffer data,
+                                                 WriteCallback callback)
+{
+    WriteRequest request{address, std::move(data), {}, std::move(callback)};
     auto result = request.completion.get_future();
+    FlashStatus rejection = FLASH_OK;
     {
         std::lock_guard lock(m_queue_mutex);
         if (m_status != FLASH_OK)
         {
-            request.completion.set_value(FLASH_NOT_OPEN);
-            return result;
+            rejection = FLASH_NOT_OPEN;
         }
-        if (address > FLASH_CAPACITY || request.data.size() > FLASH_CAPACITY - address)
+        else if (address > FLASH_CAPACITY || request.data.size() > FLASH_CAPACITY - address)
         {
-            request.completion.set_value(FLASH_OUT_OF_BOUNDS);
-            return result;
+            rejection = FLASH_OUT_OF_BOUNDS;
         }
-        m_queue.push(std::move(request));
+        else
+        {
+            m_queue.push(std::move(request));
+        }
     }
-    m_cv.notify_one();
+    if (rejection != FLASH_OK)
+    {
+        // There is no worker operation for a rejected request. Notify the caller
+        // synchronously, but never while holding the queue mutex.
+        request.finish(rejection);
+    }
+    else
+    {
+        m_cv.notify_one();
+    }
     return result;
 }
 
@@ -125,7 +157,8 @@ void FlashSession::writer_loop()
             // Accepted requests must finish even after close() stops new submissions.
             result = m_library.write(request->address, request->data.data(), request->data.size());
         }
-        request->completion.set_value(result);
+        // External notification must run without either resource mutex held.
+        request->finish(result);
     }
 }
 

@@ -122,9 +122,19 @@ matches OpenSSL's unsigned char buffers directly, without pointer casts.
 Reads receive a pre-sized buffer by reference; callers must not access
 that buffer concurrently during the read. Writes take the buffer by value,
 allowing a copy or transfer of ownership via std::move. The queue owns
-all pending buffers, and futures report the actual result of each write. Callers must wait for relevant write futures
-to guarantee read-after-write order. The console does this before reads
-and erases.
+all pending buffers and optional WriteCallback objects. The worker invokes
+an accepted request's callback after the write, outside both resource
+mutexes. A rejected request invokes the callback synchronously on the
+submitting thread, also outside the locks. The future becomes ready after
+notification and contains the flash status, or the callback exception if
+it throws. Callbacks must not wait for queued writes or call close(); keep
+them short and ensure captured objects outlive completion.
+
+The console callback prints the completion using std::osyncstream; the
+main thread can remain blocked in getline or submit additional writes.
+Callers must still wait for relevant futures to guarantee read-after-write
+order. The console waits before reads, erases, flush and exit, but does not
+print the completion again at those barriers.
 
 The synchronization responsibilities are separated:
 
@@ -150,7 +160,10 @@ worker is started.
 The queue remains unbounded in this educational implementation, but
 submitting a write no longer waits for the device mutex. The
 flash.session_locking regression test loads a separate gated fake module to confirm
-that a write can be submitted while flash_write() is blocked. Direct C
+that a write can be submitted while flash_write() is blocked and that its
+callback runs on the worker after release, before the caller retrieves the
+future. The session test also verifies rejection notifications and callback
+exception propagation without stopping the worker. Direct C
 access outside the wrapper is not synchronized. CTest uses isolated
 working directories so tests never operate on the application's image.
 

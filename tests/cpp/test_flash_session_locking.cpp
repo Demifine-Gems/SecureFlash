@@ -53,13 +53,28 @@ int test_flash_session_locking(const char *module_path)
         std::cerr << "Cannot resolve fake flash controls\n";
         return 1;
     }
-    auto first = session.write_async(0, {1});
+    const auto caller = std::this_thread::get_id();
+    std::promise<bool> notified;
+    auto notification = notified.get_future();
+    auto first = session.write_async(0, {1},
+        [&](FlashStatus status)
+        {
+            // These queries take the two resource locks: the callback must not
+            // be invoked while either lock is already held by the writer.
+            notified.set_value(status == FLASH_OK && std::this_thread::get_id() != caller &&
+                               session.status() == FLASH_OK &&
+                               session.status_string(status) == "Fake flash status");
+        });
     if (!wait_for_write())
     {
         release_write();
+        session.close();
         std::cerr << "Writer did not start\n";
         return 1;
     }
+    const bool pending_while_blocked =
+        notification.wait_for(std::chrono::seconds(0)) == std::future_status::timeout &&
+        first.wait_for(std::chrono::seconds(0)) == std::future_status::timeout;
 
     auto submission =
         std::async(std::launch::async, [&session] { return session.write_async(1, {2}); });
@@ -69,12 +84,16 @@ int test_flash_session_locking(const char *module_path)
     // Always release the writer, including when a regression blocks submission.
     release_write();
     auto second = submission.get();
+    // Observe the callback before ever calling get() on the write future.
+    const bool callback_ok =
+        notification.wait_for(std::chrono::seconds(5)) == std::future_status::ready &&
+        notification.get();
     const auto first_status = first.get();
     const auto second_status = second.get();
     const auto close_status = session.close();
-    if (!independent)
+    if (!independent || !pending_while_blocked || !callback_ok)
     {
-        std::cerr << "Queue submission blocked on flash I/O\n";
+        std::cerr << "Queue independence or asynchronous callback contract failed\n";
         return 1;
     }
     return first_status == FLASH_OK && second_status == FLASH_OK && close_status == FLASH_OK ? 0

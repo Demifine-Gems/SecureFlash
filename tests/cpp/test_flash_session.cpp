@@ -9,6 +9,8 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <stdexcept>
+#include <string_view>
 #include <system_error>
 #include <thread>
 #include <type_traits>
@@ -60,7 +62,39 @@ int test_flash_session()
         }
     }
 
-    if (session.write_async(FLASH_CAPACITY, {1}).get() != FLASH_OUT_OF_BOUNDS)
+    // A rejected request reports its status synchronously, outside the queue lock.
+    const auto caller = std::this_thread::get_id();
+    bool rejected_notified = false;
+    auto rejected = session.write_async(FLASH_CAPACITY, {1},
+        [&](FlashStatus status)
+        {
+            rejected_notified = status == FLASH_OUT_OF_BOUNDS &&
+                                std::this_thread::get_id() == caller &&
+                                session.status() == FLASH_OK;
+        });
+    if (!rejected_notified || rejected.get() != FLASH_OUT_OF_BOUNDS)
+    {
+        return 1;
+    }
+
+    // A throwing callback must not kill the worker or leave its future unresolved.
+    auto throwing = session.write_async(210, {0x42},
+        [](FlashStatus) { throw std::runtime_error("test callback failure"); });
+    try
+    {
+        (void)throwing.get();
+        return 1;
+    }
+    catch (const std::runtime_error &error)
+    {
+        if (std::string_view(error.what()) != "test callback failure")
+        {
+            return 1;
+        }
+    }
+    ByteBuffer written(1);
+    if (session.read(210, written) != FLASH_OK || written[0] != 0x42 ||
+        session.write_async(211, {0x43}).get() != FLASH_OK)
     {
         return 1;
     }
@@ -124,6 +158,22 @@ int test_flash_session()
         session.write_async(100, {1}).get() != FLASH_NOT_OPEN ||
         session.erase_sector(0) != FLASH_NOT_OPEN || session.status() != FLASH_NOT_OPEN ||
         &FlashSession::instance() != &session)
+    {
+        return 1;
+    }
+
+    // A closed session also notifies the submitting thread exactly once.
+    unsigned closed_notifications = 0;
+    auto closed_write = session.write_async(0, {1},
+        [&](FlashStatus status)
+        {
+            if (status == FLASH_NOT_OPEN && std::this_thread::get_id() == caller &&
+                session.status() == FLASH_NOT_OPEN)
+            {
+                ++closed_notifications;
+            }
+        });
+    if (closed_write.get() != FLASH_NOT_OPEN || closed_notifications != 1)
     {
         return 1;
     }

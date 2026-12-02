@@ -31,7 +31,8 @@ src/main.cpp). No environment setup is required. Each encryption still
 uses a fresh random nonce, never a fixed IV. Encrypter accepts a key
 from its caller and builds the record before calling FlashSession::write_async.
 The queue owns that buffer until the worker has written it. Encryption
-runs on the caller thread; flash writes remain asynchronous. Reads wait
+runs on the caller thread; flash writes remain asynchronous. The writer
+notifies the console through a completion callback after each write. Reads wait
 for pending console writes, obtain the complete record in a single flash
 read, then decrypt it with Encrypter. The caller supplies N and the
 starting address, so allocation is bounded by the flash capacity.

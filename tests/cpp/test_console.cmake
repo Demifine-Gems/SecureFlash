@@ -26,12 +26,20 @@ function(run_console commands)
         if(position EQUAL -1)
             message(FATAL_ERROR "Missing output: ${expected}\n${output}\n${errors}")
         endif()
+        if(expected MATCHES "^OK: wrote ")
+            # A completion is printed by the callback, not again at a barrier.
+            string(REGEX MATCHALL "${expected}([^0-9]|$)" occurrences "${output}")
+            list(LENGTH occurrences count)
+            if(NOT count EQUAL 1)
+                message(FATAL_ERROR "Expected one write notification: ${expected}\n${output}")
+            endif()
+        endif()
     endforeach()
 endfunction()
 
 run_console("raw-write 100 Hello World\nraw-read 100 11\nraw-write 0x65 a\nflush\nraw-read 100 11\nwrite 1048575 xx\nread -1 4\nread 100 0\nread 100 4 extra\nerase 256\nwrite 100\nunknown\nversion\nraw-write 300 pending\nwrite 4096 Hello World\nread 4096 11\nraw-read 4096 4\nwrite 8192 secret\nexit\n"
     "Flash library: "
-    "QUEUED: 11 bytes at 100"
+    "SUBMITTING: 11 bytes at 100"
     "OK: wrote 11 bytes at 100"
     "OK: wrote 7 bytes at 300"
     "OK: wrote 79 bytes at 4096"
@@ -68,7 +76,8 @@ run_console("raw-read 100 11\nraw-read 300 7\nread 4096 11\nread 8192 6\nread 40
 set(ENV{SECUREFLASH_KEY} "ignored")
 run_console("read 8192 6\nwrite 12288 test\nread 12288 4\nexit\n"
     "TEXT: secret"
-    "TEXT: test")
+    "TEXT: test"
+    "OK: wrote 72 bytes at 12288")
 unset(ENV{SECUREFLASH_KEY})
 # Wrong-key rejection remains covered by the dedicated Encrypter unit test.
 file(REMOVE "${WORK_DIR}/commands.txt" "${WORK_DIR}/flash.bin")

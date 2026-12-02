@@ -11,6 +11,7 @@
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <future>
 #include <mutex>
 #include <queue>
@@ -43,13 +44,20 @@ class FlashSession
     /** @brief Copy the library's diagnostic string into application-owned memory. */
     std::string status_string(FlashStatus status) const;
 
+    using WriteCallback = std::function<void(FlashStatus)>;
+
     /**
      * @brief Submit an owned buffer for writing on the worker thread.
-     * @return Future containing the actual flash operation result.
-     * @note Passing an lvalue copies the buffer; passing an rvalue transfers ownership.
-     *       Accepted requests are processed in FIFO order.
+     * @return Future containing the flash status, or a callback exception.
+     * @note Accepted requests are processed in FIFO order. Their optional callback
+     *       runs on the writer after I/O, outside the queue and device locks.
+     *       Rejected submissions invoke the callback on the submitting thread.
+     *       The future becomes ready after the callback returns (or throws).
+     * @warning Callbacks must not wait for queued writes or call close(). Captured
+     *          objects must remain alive until completion.
      */
-    std::future<FlashStatus> write_async(std::size_t address, ByteBuffer data);
+    std::future<FlashStatus> write_async(std::size_t address, ByteBuffer data,
+                                         WriteCallback callback = {});
 
     /**
      * @brief Read synchronously into a caller-owned buffer.
@@ -71,6 +79,9 @@ class FlashSession
         std::size_t address;
         ByteBuffer data;
         std::promise<FlashStatus> completion;
+        WriteCallback callback;
+
+        void finish(FlashStatus result);
     };
 
     FlashSession();
