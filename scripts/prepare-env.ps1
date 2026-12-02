@@ -1,5 +1,5 @@
 # Prepare x64 MSVC, install OpenSSL with vcpkg and configure the native build.
-# Run this in the PowerShell session that will build the project.
+# Run once per checkout and machine. CMake user presets retain the build environment.
 [CmdletBinding()]
 param(
     [string]$InstallationPath,
@@ -73,6 +73,37 @@ foreach ($tool in @('git.exe', 'cmake.exe', 'ctest.exe', 'ninja.exe'))
         throw "Required tool not found: $tool"
     }
 }
+
+# Save only compiler/SDK variables, not the caller's full environment (which
+# may contain credentials). Keep build-tool paths ahead of each new shell's PATH.
+$buildEnvironment = [ordered]@{ CC = 'cl.exe'; CXX = 'cl.exe' }
+foreach ($name in @('INCLUDE', 'LIB', 'LIBPATH', 'VSINSTALLDIR', 'VCINSTALLDIR',
+        'VCToolsInstallDir', 'VCToolsVersion', 'WindowsSdkDir', 'WindowsSDKVersion',
+        'WindowsSDKLibVersion', 'WindowsSdkBinPath', 'WindowsSdkVerBinPath',
+        'UniversalCRTSdkDir', 'UCRTVersion', 'VSCMD_ARG_HOST_ARCH', 'VSCMD_ARG_TGT_ARCH'))
+{
+    $value = [Environment]::GetEnvironmentVariable($name, 'Process')
+    if ($value) { $buildEnvironment[$name] = $value }
+}
+$toolDirectories = @(
+    foreach ($tool in @('cl.exe', 'git.exe', 'cmake.exe', 'ctest.exe', 'ninja.exe'))
+    {
+        Split-Path -Parent (Get-Command $tool -CommandType Application -ErrorAction Stop).Source
+    }
+    foreach ($directory in ($env:PATH -split ';'))
+    {
+        foreach ($root in @($InstallationPath, $env:WindowsSdkDir, $env:UniversalCRTSdkDir))
+        {
+            if ($root -and $directory.StartsWith($root.TrimEnd('\') + '\',
+                    [StringComparison]::OrdinalIgnoreCase))
+            {
+                $directory
+                break
+            }
+        }
+    }
+)
+$buildEnvironment['PATH'] = (($toolDirectories | Select-Object -Unique) -join ';') + ';$penv{PATH}'
 
 # Install the dependency only in a local vcpkg tree. Do not update the tree
 # automatically or use machine-wide integration.
@@ -153,6 +184,60 @@ finally
 Push-Location -LiteralPath (Join-Path $PSScriptRoot '..')
 try
 {
+    # CMake automatically reads this ignored, machine-specific file. Build and
+    # test presets inherit the configure environment, even in a fresh terminal.
+    $userPresetsPath = Join-Path (Get-Location).Path 'CMakeUserPresets.json'
+    $vendorKey = 'secureflash.dev/prepare-env/1.0'
+    $userPresets = if (Test-Path -LiteralPath $userPresetsPath -PathType Leaf)
+    {
+        Get-Content -LiteralPath $userPresetsPath -Raw | ConvertFrom-Json
+    }
+    else
+    {
+        [pscustomobject]@{ version = 3 }
+    }
+    if ($userPresets.version -lt 3) { $userPresets.version = 3 }
+    $managed = $userPresets.vendor -and $userPresets.vendor.$vendorKey
+    $generatedPresets = @{
+        configurePresets = @(
+            [ordered]@{
+                name = 'windows'; displayName = 'Windows MSVC (local setup)'
+                inherits = 'default'
+                environment = $buildEnvironment
+                cacheVariables = [ordered]@{
+                    CMAKE_TOOLCHAIN_FILE = $toolchain
+                    VCPKG_TARGET_TRIPLET = $triplet
+                    VCPKG_APPLOCAL_DEPS = 'ON'
+                }
+            }
+        )
+        buildPresets = @(
+            @{ name = 'windows-debug'; inherits = 'debug'; configurePreset = 'windows' }
+            @{ name = 'windows-release'; inherits = 'release'; configurePreset = 'windows' }
+        )
+        testPresets = @(
+            @{ name = 'windows-debug'; inherits = 'debug'; configurePreset = 'windows' }
+            @{ name = 'windows-release'; inherits = 'release'; configurePreset = 'windows' }
+        )
+    }
+    foreach ($section in @('configurePresets', 'buildPresets', 'testPresets'))
+    {
+        $names = @($generatedPresets[$section] | ForEach-Object { $_.name })
+        $existing = @($userPresets.$section | Where-Object { $null -ne $_ })
+        if (-not $managed -and ($existing | Where-Object { $_.name -in $names }))
+        {
+            throw "Local Windows presets already exist in $userPresetsPath. Rename those presets before running setup."
+        }
+        $presets = @($existing | Where-Object { $_.name -notin $names }) + $generatedPresets[$section]
+        $userPresets | Add-Member -NotePropertyName $section -NotePropertyValue $presets -Force
+    }
+    if (-not $userPresets.vendor)
+    {
+        $userPresets | Add-Member -NotePropertyName vendor -NotePropertyValue ([pscustomobject]@{}) -Force
+    }
+    $userPresets.vendor | Add-Member -NotePropertyName $vendorKey -NotePropertyValue $true -Force
+    $userPresets | ConvertTo-Json -Depth 30 | Set-Content -LiteralPath $userPresetsPath -Encoding UTF8
+
     # CMake must load the vcpkg toolchain at the first configuration.
     # Preserve the old directory, including any user data, if its settings differ.
     $nativeBuild = Join-Path (Get-Location).Path 'build\native'
@@ -176,7 +261,7 @@ try
         }
     }
 
-    & cmake --preset default "-DCMAKE_TOOLCHAIN_FILE:FILEPATH=$toolchain" "-DVCPKG_TARGET_TRIPLET:STRING=$triplet" "-DVCPKG_APPLOCAL_DEPS:BOOL=ON"
+    & cmake --preset windows
     if ($LASTEXITCODE -ne 0)
     {
         throw "CMake configuration failed (exit code $LASTEXITCODE)."
@@ -187,4 +272,5 @@ finally
     Pop-Location
 }
 
-Write-Host 'Environment ready. Run cmake --build --preset debug or release.'
+Write-Host 'Setup saved in CMakeUserPresets.json. New terminals and VS Code can build without running setup again.'
+Write-Host 'Run cmake --build --preset windows-debug or windows-release.'

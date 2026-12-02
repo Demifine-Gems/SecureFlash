@@ -42,17 +42,21 @@ jobs:
           cmake --build --preset ${{ matrix.preset }}
           ctest --preset ${{ matrix.preset }} --output-on-failure --no-tests=error --timeout 60
 
-      - name: Configure, build and test (Windows / MSVC)
+      - name: One-time setup (Windows / MSVC)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          # Keep MSVC initialization, configuration and build in the same shell.
           if ($env:VCPKG_INSTALLATION_ROOT -and (Test-Path -LiteralPath $env:VCPKG_INSTALLATION_ROOT)) {
               .\scripts\prepare-env.ps1 -VcpkgRoot $env:VCPKG_INSTALLATION_ROOT
           } else {
               .\scripts\prepare-env.ps1
           }
-          cmake --build --preset ${{ matrix.preset }}
+
+      - name: Build and test in a fresh shell (Windows / MSVC)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          cmake --build --preset windows-${{ matrix.preset }}
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          ctest --preset ${{ matrix.preset }} --output-on-failure --no-tests=error --timeout 60
+          ctest --preset windows-${{ matrix.preset }} --output-on-failure --no-tests=error --timeout 60
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

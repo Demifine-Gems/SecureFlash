@@ -83,8 +83,8 @@ Encrypter::Encrypter(std::string_view key_hex)
     }
     for (std::size_t i = 0; i < KEY_SIZE; ++i)
     {
-        m_key[i] = static_cast<Byte>((hex_digit(key_hex[2 * i]) << 4) |
-                                     hex_digit(key_hex[2 * i + 1]));
+        m_key[i] =
+            static_cast<Byte>((hex_digit(key_hex[2 * i]) << 4) | hex_digit(key_hex[2 * i + 1]));
     }
 }
 
@@ -96,7 +96,8 @@ Encrypter::~Encrypter()
 std::size_t Encrypter::record_size(std::size_t plaintext_size)
 {
     // EVP update functions accept int lengths and may require extra output capacity.
-    if (plaintext_size == 0 || plaintext_size > static_cast<std::size_t>(INT_MAX - EVP_MAX_BLOCK_LENGTH))
+    if (plaintext_size == 0 ||
+        plaintext_size > static_cast<std::size_t>(INT_MAX - EVP_MAX_BLOCK_LENGTH))
     {
         throw std::invalid_argument("Invalid plaintext size");
     }
@@ -140,7 +141,8 @@ ByteBuffer Encrypter::encrypt(const ByteBuffer &plaintext) const
     const auto checksum = hash(ciphertext);
     std::copy(checksum.begin(), checksum.end(), payload + ciphertext.size());
     Byte *tag = payload + ciphertext.size() + HASH_SIZE;
-    require(EVP_CIPHER_CTX_ctrl(context.get(), EVP_CTRL_GCM_GET_TAG, static_cast<int>(TAG_SIZE), tag) == 1,
+    require(EVP_CIPHER_CTX_ctrl(context.get(), EVP_CTRL_GCM_GET_TAG, static_cast<int>(TAG_SIZE),
+                                tag) == 1,
             "Cannot obtain AES-GCM tag");
     return record;
 }
@@ -151,7 +153,8 @@ ByteBuffer Encrypter::decrypt(const ByteBuffer &record) const
     const auto size = record.size() - RECORD_OVERHEAD;
     record_size(size);
     const auto prefix = make_prefix(size);
-    require(std::equal(prefix.begin(), prefix.end(), record.begin()), "Invalid encrypted record header");
+    require(std::equal(prefix.begin(), prefix.end(), record.begin()),
+            "Invalid encrypted record header");
 
     const Byte *nonce = record.data() + NONCE_OFFSET;
     const Byte *ciphertext = record.data() + HEADER_SIZE;

@@ -17,7 +17,7 @@
  */
 class Encrypter
 {
-public:
+  public:
     static constexpr std::size_t KEY_SIZE = 32;
     static constexpr std::size_t NONCE_SIZE = 12;
     static constexpr std::size_t TAG_SIZE = 16;
@@ -46,7 +46,7 @@ public:
     /** @brief Verify the hash and authentication tag before returning plaintext. */
     ByteBuffer decrypt(const ByteBuffer &record) const;
 
-private:
+  private:
     std::array<Byte, KEY_SIZE> m_key{};
 };
 

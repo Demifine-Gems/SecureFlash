@@ -10,6 +10,9 @@
         "--preset",
         "default"
       ],
+      "windows": {
+        "args": ["--preset", "windows"]
+      },
       "options": {
         "cwd": "${workspaceFolder}"
       }
@@ -31,6 +34,9 @@
         "--preset",
         "debug"
       ],
+      "windows": {
+        "args": ["--build", "--preset", "windows-debug"]
+      },
       "options": {
         "cwd": "${workspaceFolder}"
       }
@@ -49,6 +55,9 @@
         "--preset",
         "release"
       ],
+      "windows": {
+        "args": ["--build", "--preset", "windows-release"]
+      },
       "options": {
         "cwd": "${workspaceFolder}"
       }

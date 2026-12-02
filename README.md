@@ -60,15 +60,15 @@ workload is optional if you installed CMake separately.
 Install [Visual Studio Code](https://code.visualstudio.com/download) if
 you want to use the editor and debugger.
 
-#### Prepare the compiler environment (MSVC only)
+#### Set up the project once (MSVC only)
 
 The build presets use Ninja Multi-Config on both Windows and Linux.
 They do not require the Visual Studio IDE or select a specific compiler
 automatically through a platform-specific preset. Select a compiler
 before configuring a new build directory.
 
-After cloning the project, open a normal PowerShell terminal in the
-repository root and explicitly run the helper:
+After cloning the project on a machine, open a normal PowerShell terminal
+in the repository root and run the helper once:
 
 ```powershell
 .\scripts\prepare-env.ps1
@@ -76,13 +76,16 @@ repository root and explicitly run the helper:
 
 The helper discovers an installed MSVC toolchain with vswhere and invokes
 Microsoft's Launch-VsDevShell.ps1 for x64. It sets the compiler and SDK
-environment in the current PowerShell process only, checks that CMake,
+environment, checks that CMake,
 CTest, Git and Ninja are available, installs vcpkg if needed, ensures
 OpenSSL is installed for x64-windows, and configures CMake with the vcpkg
 toolchain. The first run downloads and builds dependencies as necessary
-and requires internet access. Later runs reuse the checkout and installed
-packages without automatically upgrading them. It does not change permanent
-Windows environment variables, compile SecureFlash or run its tests.
+and requires internet access. It saves the compiler/SDK environment and
+dependency paths in CMakeUserPresets.json, which is local to this checkout
+and ignored by Git. Subsequent configure, build and test commands use these
+presets from ordinary terminals and VS Code, including after a restart.
+It does not change permanent Windows environment variables, compile
+SecureFlash or run its tests. Unrelated existing user presets are preserved.
 
 The helper reuses VCPKG_ROOT when set, an existing C:\vcpkg checkout,
 or a per-user checkout in %LOCALAPPDATA%\SecureFlash\vcpkg. If you
@@ -110,22 +113,21 @@ an x64 Native Tools Command Prompt, which already initialize MSVC.
 If local script execution is restricted, use the official developer
 terminal rather than changing organization-wide execution policies.
 
-Verify the installation in the initialized PowerShell session:
+The saved presets are windows (configure), windows-debug and
+windows-release (build/test). Verify them from a new PowerShell terminal:
 
 ```powershell
-git --version
-cmake --version
-ninja --version
-cl
-$env:INCLUDE
-$env:LIB
+cmake --list-presets=all
+cmake --build --preset windows-debug
+ctest --preset windows-debug
 ```
 
-Run the helper once before the first build and again in each independent
-terminal that does not inherit an initialized MSVC environment. It also
-refreshes the CMake configuration. If the environment is already prepared,
-you can run cmake --preset default manually when needed. A CMake configure
-process cannot set environment variables in its parent terminal.
+Run the helper again only if you move the checkout to another machine,
+delete CMakeUserPresets.json, change the Visual Studio/SDK or dependency
+installation paths, or want to select a different installation. Later runs
+reuse the dependencies without automatically upgrading them. To refresh
+CMake configuration, run cmake --preset windows. The terminal itself does
+not need cl on PATH; CMake applies the saved environment to its processes.
 
 If you prefer a different Windows toolchain (for example MinGW-w64),
 install it separately, put its binaries on PATH, skip the Windows preparation script
@@ -151,20 +153,15 @@ cd SecureFlash
 The repository requires an authorized GitHub account while it is private.
 If you already have a clone, navigate to its root directory instead.
 
-To use VS Code's build tasks and F5 with MSVC, initialize the environment
-in an external PowerShell terminal at the repository root, close all
-existing VS Code windows, and launch the editor from that same terminal:
+After the one-time setup, open VS Code normally or run:
 
 ```powershell
 code .
 ```
 
-Open an integrated terminal in VS Code (Terminal > New Terminal).
-It should inherit the initialized environment. If you already have VS Code
-open, you can instead run the helper in its integrated PowerShell terminal
-and use the CLI build commands there. Variables set inside an integrated
-terminal are not inherited by independently launched VS Code build tasks.
-Use the prebuilt Windows debug profile described below in that case.
+Build tasks automatically use the saved Windows presets. There is no need
+to restart VS Code from a developer shell. In CMake Tools, select the
+windows configure preset and windows-debug or windows-release build preset.
 If the code command is unavailable, enable it in the VS Code installation.
 
 ### 3. Linux setup
@@ -238,7 +235,7 @@ there is no need to run the script in every new terminal unless you need
 to select GCC or refresh the build configuration. For Clang, use the
 manual configuration above instead.
 
-### 4. Configure, build and test (same build commands on both systems)
+### 4. Configure, build and test
 
 On Windows, prepare-env.ps1 handles vcpkg, OpenSSL and the CMake toolchain
 automatically. There is no separate manual dependency installation step.
@@ -266,19 +263,29 @@ Linux (Bash with GCC):
 source ./scripts/prepare-env.sh
 ```
 
-Both scripts execute cmake --preset default and stop if configuration
-fails. Once the environment is ready, you may also configure manually
-with cmake --preset default. CMake caches the compiler selection; clean
+The Windows script configures with the saved windows preset; the Linux
+script uses default. Both stop if configuration fails. To configure again,
+use cmake --preset windows on Windows or cmake --preset default on Linux.
+CMake caches the compiler selection; clean
 build/native before switching toolchains or generators.
 
-Build and test Debug:
+Build and test on Windows from any ordinary terminal:
+
+```shell
+cmake --build --preset windows-debug
+ctest --preset windows-debug
+cmake --build --preset windows-release
+ctest --preset windows-release
+```
+
+Build and test Debug on Linux:
 
 ```shell
 cmake --build --preset debug
 ctest --preset debug
 ```
 
-Build and test Release:
+Build and test Release on Linux:
 
 ```shell
 cmake --build --preset release
@@ -290,11 +297,14 @@ Debug is suitable for breakpoints and inspecting variables; Release
 enables compiler optimizations. No separate configure command is needed
 when switching between these configurations.
 
-To rebuild after pulling updates, run git pull, use the appropriate
-preparation script if needed, then build and test. In an already prepared
-terminal, you can reconfigure with cmake --preset default. Ordinary source
-edits and Debug/Release switches do not require preparing the environment
-again.
+To rebuild after pulling updates, run git pull, then build and test.
+Reconfigure with cmake --preset windows on Windows or cmake --preset default
+on Linux when needed. Ordinary source edits, new terminals and Debug/Release
+switches do not require preparing the environment again.
+
+In the remaining CLI examples, Windows users should replace the default
+configure preset with windows and the debug/release build or test presets
+with windows-debug/windows-release.
 
 CTest runs the registered flash unit tests, including overwrite,
 persistence, bounds checking, version reporting and the ABI v1 consumer
@@ -456,38 +466,33 @@ extensions when prompted, or search for the following in Extensions
   (optional).
 
 The CMake Tools extension is not a replacement for the CMake executable.
-On Windows, prepare the chosen toolchain explicitly as described above.
+On Windows, run the one-time setup and select the windows configure preset.
 
 ### Configure and compile
 
 The repository includes preconfigured VS Code tasks that invoke the same
-CMake CLI presets as the terminal. They inherit the VS Code process
-environment; they do not initialize MSVC on their own. Run the preparation
-script in an external PowerShell before starting VS Code if you want to use
-these tasks with MSVC, or use the prepared integrated terminal and prebuilt
-debug profile:
+CMake CLI presets as the terminal. Windows tasks use the saved windows
+presets, so they work from VS Code opened normally after the one-time setup:
 
 | Action | Command |
 | --- | --- |
 | Build Debug | Ctrl+Shift+B (default build task) |
 | Build Release | Tasks: Run Task > CMake: build Release |
 | Configure only | Tasks: Run Task > CMake: configure native |
-| Test | Run ctest --preset debug or ctest --preset release in the terminal |
+| Test | Windows: ctest --preset windows-debug or windows-release; Linux: ctest --preset debug or release |
 
 ### Debug
 
 Open Run and Debug (Ctrl+Shift+D) and select the profile for your platform:
 
-- **SecureFlash: Debug (Windows / MSVC, prebuilt)** (recommended on Windows)
-- **SecureFlash: Debug (Windows / MSVC, build first)** (requires VS Code
-  started from a prepared MSVC shell)
+- **SecureFlash: Debug (Windows / MSVC, build first)** (recommended on Windows)
+- **SecureFlash: Debug (Windows / MSVC, prebuilt)**
 - **SecureFlash: Debug (Linux / GDB)**
 
-On Windows, run prepare-env.ps1 and cmake --build --preset debug from
-the same terminal. Select the prebuilt profile, open src/main.cpp,
+On Windows, run prepare-env.ps1 once, then select the build-first profile. Open src/main.cpp,
 src/Encrypter.cpp, src/FlashLibrary.cpp, src/FlashSession.cpp or flash.c, set a breakpoint
 with F9 and press F5. Enter commands in the integrated terminal, not the
-Debug Console. Rebuild Debug manually after source changes. The prebuilt
+Debug Console. The build-first profile rebuilds Debug before launching. The prebuilt
 profile does not run CMake or require a compiler environment in VS Code.
 
 The build-first Windows profile and Linux profile run a pre-launch
@@ -513,9 +518,9 @@ share the same source code but use separate compiled binaries.
 | --- | --- |
 | cmake is not recognized / command not found | Install CMake, check PATH, and restart VS Code and terminals. Run cmake --version. |
 | ninja is not recognized / CMAKE_MAKE_PROGRAM is not set | Install Ninja, ensure it is on PATH, and reconfigure. |
-| cl is not recognized / no C or C++ compiler found | For MSVC, install the C++ workload and run scripts/prepare-env.ps1 in the build terminal. For other compilers, ensure their binaries are on PATH. |
-| MSVC C1083: cannot open include file stddef.h | Run scripts/prepare-env.ps1 before configuring and building; check INCLUDE and LIB in the same terminal. If still missing, repair the C++ workload and Windows SDK. |
-| VS Code task fails but terminal build works | Close all VS Code windows and start code . from the prepared external terminal, or build manually and use the prebuilt debug profile. |
+| cl is not recognized / no C or C++ compiler found | For MSVC, run the one-time setup and use windows/windows-debug/windows-release presets. cl need not be on the terminal PATH. For other compilers, ensure their binaries are on PATH. |
+| MSVC C1083: cannot open include file stddef.h | Use the saved Windows presets. Rerun setup if the compiler/SDK paths changed; repair the C++ workload and Windows SDK if files are missing. |
+| Windows preset not found / VS Code task fails | Run scripts/prepare-env.ps1 once in this checkout to generate CMakeUserPresets.json. Select windows in CMake Tools. |
 | CMake cannot find CMakePresets.json | Open a terminal in the SecureFlash repository root. |
 | Unsupported preset version | Upgrade CMake to at least 3.21. |
 | Generator or compiler mismatch | Use a clean build directory when changing the compiler or generator. |
@@ -526,8 +531,16 @@ share the same source code but use separate compiled binaries.
 | Stale flash_version.h include | Update the repository and reconfigure. Version constants now live directly in flash.h. |
 | format, format-check or docs target unavailable | Install clang-format or Doxygen and run cmake --preset default again. |
 
-For a clean configuration with CMake 3.24 or newer, run the preparation
-script first if the compiler environment is not already initialized:
+For a clean configuration with CMake 3.24 or newer, keep the local user
+presets and run on Windows:
+
+```shell
+cmake --preset windows --fresh
+cmake --build --preset windows-debug
+ctest --preset windows-debug
+```
+
+On Linux:
 
 ```shell
 cmake --preset default --fresh
@@ -538,7 +551,7 @@ ctest --preset debug
 When changing toolchains or generators (including migration from the
 previous Visual Studio/MSBuild preset), or if the build cache is still
 inconsistent, remove only the generated native build directory and
-configure again. For MSVC, initialize the current terminal first.
+configure again. For MSVC, the saved windows preset restores the environment.
 Back up any manually stored flash images or other files in that directory
 before removing it.
 
@@ -546,8 +559,7 @@ Windows (PowerShell):
 
 ```powershell
 Remove-Item -Recurse -Force build/native
-# For MSVC only:
-.\scripts\prepare-env.ps1
+cmake --preset windows
 ```
 
 Linux:
